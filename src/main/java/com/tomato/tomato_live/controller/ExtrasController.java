@@ -1,0 +1,41 @@
+package com.tomato.tomato_live.controller;
+
+import java.util.List;
+import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
+import com.tomato.tomato_live.config.Provisioning.Eval;
+import com.tomato.tomato_live.dto.Api.*;
+import com.tomato.tomato_live.repository.Store.Users;
+import com.tomato.tomato_live.security.SecurityConfig.Tokens;
+import com.tomato.tomato_live.support.SupportService;
+
+public final class ExtrasController {
+    private ExtrasController() { }
+    @RestController
+    public static class SupportApi {
+        private final SupportService support;
+        public SupportApi(SupportService support) { this.support=support; }
+        @PostMapping("/api/support/ask") @PreAuthorize("hasRole('CUSTOMER')")
+        public Answer ask(@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody Ask req) { return support.ask(Tokens.userId(jwt),req); }
+    }
+    @RestController
+    public static class EvalApi {
+        private final Eval eval;
+        public EvalApi(Eval eval) { this.eval=eval; }
+        @PostMapping("/api/eval/actors") public Actors provision(@RequestHeader(value="X-Eval-Token",required=false) String token,
+                @Valid @RequestBody Provision req) { return eval.provision(token,req); }
+    }
+    @RestController @RequestMapping("/api/admin") @PreAuthorize("hasRole('ADMIN')")
+    public static class AdminApi {
+        private final Users users;
+        public AdminApi(Users users) { this.users=users; }
+        @GetMapping("/users") public List<Map<String,Object>> users() {
+            return users.findAll(org.springframework.data.domain.PageRequest.of(0,50)).stream()
+                .map(u -> Map.<String,Object>of("id",u.getId(),"email",u.getEmail(),"role",u.getRole())).toList();
+        }
+    }
+}

@@ -1,0 +1,66 @@
+package com.tomato.tomato_live.payment;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.regex.Pattern;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tomato.tomato_live.dto.Api.Webhook;
+import com.tomato.tomato_live.entity.Domain.*;
+import com.tomato.tomato_live.entity.Order;
+import com.tomato.tomato_live.enums.OrderStatus;
+import com.tomato.tomato_live.repository.Store.*;
+import com.tomato.tomato_live.service.Core;
+import com.tomato.tomato_live.service.Lifecycle;
+
+@Service
+public class PaymentWorkflow {
+    private static final Pattern SIGNATURE=Pattern.compile("^t=([0-9]{1,15}),v1=([0-9a-fA-F]{64})$");
+    private final String secret; private final ObjectMapper json; private final Orders orders;
+    private final Payments payments; private final Events events; private final Lifecycle lifecycle;
+    public PaymentWorkflow(@Value("${app.webhook-secret}") String secret,ObjectMapper json,Orders orders,Payments payments,Events events,Lifecycle lifecycle) {
+        if(secret.isBlank()) throw new IllegalStateException("WEBHOOK_SECRET required");
+        this.secret=secret;this.json=json;this.orders=orders;this.payments=payments;this.events=events;this.lifecycle=lifecycle;
+    }
+    public boolean verify(String header,byte[] body) {
+        if(header==null) return false;
+        var m=SIGNATURE.matcher(header);
+        if(!m.matches()) return false;
+        try {
+            long seconds=Long.parseLong(m.group(1));
+            if(Math.abs(Instant.now().getEpochSecond()-seconds)>300) return false;
+            byte[] provided=HexFormat.of().parseHex(m.group(2));
+            Mac mac=Mac.getInstance("HmacSHA256"); mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
+            mac.update((seconds+".").getBytes(StandardCharsets.UTF_8));
+            return MessageDigest.isEqual(mac.doFinal(body),provided);
+        } catch(Exception e) { return false; }
+    }
+    @Transactional public void receive(String signature,byte[] raw) {
+        if(!verify(signature,raw)) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid webhook signature or timestamp");
+        Webhook event;
+        try { event=json.readValue(raw,Webhook.class); } catch(Exception e) { throw Core.bad("Invalid webhook JSON"); }
+        if(event.eventId()==null || event.eventId().isBlank() || event.eventId().length()>128 || event.orderId()==null || event.orderId()<1 ||
+           !("SUCCESS".equals(event.status()) || "FAILED".equals(event.status()))) throw Core.bad("Invalid payment event");
+        apply(event);
+    }
+    private void apply(Webhook event) {
+        Order order=orders.lock(event.orderId()).orElseThrow(Core::missing);
+        if(events.existsById(event.eventId())) return;
+        Payment payment=payments.findByOrderId(order.getOrderId()).orElseThrow(Core::missing);
+        if(payment.getStatus()==PaymentStatus.PENDING) {
+            if(event.status().equals("SUCCESS")) {
+                if(order.getStatus()!=OrderStatus.PLACED) throw Core.conflict("Cancelled or ineligible order");
+                payment.setStatus(PaymentStatus.SUCCESS); lifecycle.paymentAccepted(order);
+            } else payment.setStatus(PaymentStatus.FAILED);
+        } else if(!payment.getStatus().name().equals(event.status())) throw Core.conflict("Conflicting payment result");
+        PaymentEvent saved=new PaymentEvent(); saved.setEventId(event.eventId()); saved.setOrderId(order.getOrderId()); events.save(saved);
+    }
+}

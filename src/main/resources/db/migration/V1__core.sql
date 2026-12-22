@@ -1,0 +1,18 @@
+CREATE TABLE users (id BIGINT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(190) NOT NULL UNIQUE, password_hash VARCHAR(255) NOT NULL, role VARCHAR(30) NOT NULL, created_at DATETIME(6) NOT NULL);
+CREATE TABLE customers (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL UNIQUE, FOREIGN KEY (user_id) REFERENCES users(id));
+CREATE TABLE restaurants (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL UNIQUE, name VARCHAR(255) NOT NULL, lat DOUBLE NOT NULL, lng DOUBLE NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id));
+CREATE TABLE menu_items (id BIGINT AUTO_INCREMENT PRIMARY KEY, restaurant_id BIGINT NOT NULL, name VARCHAR(255) NOT NULL, price DECIMAL(12,2) NOT NULL, active BOOLEAN NOT NULL DEFAULT TRUE, FOREIGN KEY (restaurant_id) REFERENCES restaurants(id), CHECK (price >= 0));
+CREATE TABLE riders (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL UNIQUE, status VARCHAR(30) NOT NULL, capacity INT NOT NULL, active_deliveries INT NOT NULL DEFAULT 0, last_seen DATETIME(6), FOREIGN KEY (user_id) REFERENCES users(id), CHECK (capacity > 0), CHECK (active_deliveries >= 0), CHECK (active_deliveries <= capacity));
+CREATE TABLE rider_locations (rider_id BIGINT PRIMARY KEY, lat DOUBLE NOT NULL, lng DOUBLE NOT NULL, updated_at DATETIME(6) NOT NULL, FOREIGN KEY (rider_id) REFERENCES riders(id), CHECK (lat BETWEEN -90 AND 90), CHECK (lng BETWEEN -180 AND 180));
+CREATE TABLE orders (order_id BIGINT AUTO_INCREMENT PRIMARY KEY, customer_id BIGINT NOT NULL, restaurant_id BIGINT NOT NULL, status VARCHAR(30) NOT NULL, total_amount DECIMAL(12,2) NOT NULL, created_at DATETIME(6) NOT NULL, idempotency_key VARCHAR(128) NOT NULL, request_hash CHAR(64) NOT NULL, UNIQUE KEY uq_customer_request (customer_id,idempotency_key), FOREIGN KEY (customer_id) REFERENCES customers(id), FOREIGN KEY (restaurant_id) REFERENCES restaurants(id), CHECK (total_amount >= 0));
+CREATE INDEX idx_orders_restaurant ON orders(restaurant_id,created_at);
+CREATE INDEX idx_orders_customer ON orders(customer_id,created_at);
+CREATE TABLE order_items (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT NOT NULL, menu_item_id BIGINT NOT NULL, quantity INT NOT NULL, unit_price DECIMAL(12,2) NOT NULL, FOREIGN KEY (order_id) REFERENCES orders(order_id), FOREIGN KEY (menu_item_id) REFERENCES menu_items(id), CHECK (quantity > 0), CHECK (unit_price >= 0));
+CREATE TABLE order_status_history (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT NOT NULL, status VARCHAR(30) NOT NULL, changed_at DATETIME(6) NOT NULL, FOREIGN KEY (order_id) REFERENCES orders(order_id));
+CREATE TABLE payments (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT NOT NULL UNIQUE, status VARCHAR(30) NOT NULL, FOREIGN KEY (order_id) REFERENCES orders(order_id));
+CREATE TABLE payment_events (event_id VARCHAR(128) PRIMARY KEY, order_id BIGINT NOT NULL, received_at DATETIME(6) NOT NULL, FOREIGN KEY (order_id) REFERENCES orders(order_id));
+CREATE TABLE deliveries (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT NOT NULL UNIQUE, rider_id BIGINT, assigned_at DATETIME(6), completed_at DATETIME(6), FOREIGN KEY (order_id) REFERENCES orders(order_id), FOREIGN KEY (rider_id) REFERENCES riders(id));
+CREATE INDEX idx_deliveries_rider ON deliveries(rider_id, completed_at);
+CREATE TABLE delivery_offers (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT NOT NULL, rider_id BIGINT NOT NULL, status VARCHAR(30) NOT NULL, expires_at DATETIME(6) NOT NULL, created_at DATETIME(6) NOT NULL, FOREIGN KEY (order_id) REFERENCES orders(order_id), FOREIGN KEY (rider_id) REFERENCES riders(id));
+CREATE INDEX idx_offers_order ON delivery_offers(order_id,status);
+CREATE INDEX idx_offers_rider ON delivery_offers(rider_id,status,expires_at);

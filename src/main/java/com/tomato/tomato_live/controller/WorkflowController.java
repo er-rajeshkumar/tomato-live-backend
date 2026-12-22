@@ -1,0 +1,42 @@
+package com.tomato.tomato_live.controller;
+
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
+import com.tomato.tomato_live.dispatch.Dispatch.Handler;
+import com.tomato.tomato_live.dto.Api.*;
+import com.tomato.tomato_live.payment.PaymentWorkflow;
+import com.tomato.tomato_live.security.SecurityConfig.Tokens;
+import com.tomato.tomato_live.tracking.RiderTracker;
+
+public final class WorkflowController {
+    private WorkflowController() { }
+    @RestController
+    public static class PaymentsApi {
+        private final PaymentWorkflow payments;
+        public PaymentsApi(PaymentWorkflow payments) { this.payments=payments; }
+        @PostMapping("/api/payments/webhook")
+        public Map<String,String> webhook(@RequestHeader(value="X-Signature",required=false) String signature,@RequestBody byte[] raw) {
+            payments.receive(signature,raw);return Map.of("status","received");
+        }
+    }
+    @RestController @RequestMapping("/api/riders/{id}") @PreAuthorize("hasRole('RIDER')")
+    public static class RidersApi {
+        private final RiderTracker tracker; private final Handler dispatch;
+        public RidersApi(RiderTracker tracker,Handler dispatch) { this.tracker=tracker;this.dispatch=dispatch; }
+        @PostMapping("/location") @ResponseStatus(HttpStatus.NO_CONTENT)
+        public void location(@AuthenticationPrincipal Jwt jwt,@PathVariable Long id,@Valid @RequestBody Location body) {
+            tracker.ping(Tokens.userId(jwt),id,body);
+        }
+        @GetMapping("/offers") public OffersView offers(@AuthenticationPrincipal Jwt jwt,@PathVariable Long id) {
+            return new OffersView(dispatch.list(Tokens.userId(jwt),id));
+        }
+        @PostMapping("/offers/{offerId}/accept") public Map<String,Long> accept(@AuthenticationPrincipal Jwt jwt,@PathVariable Long id,@PathVariable Long offerId) {
+            return Map.of("order_id",dispatch.accept(Tokens.userId(jwt),id,offerId));
+        }
+    }
+}
