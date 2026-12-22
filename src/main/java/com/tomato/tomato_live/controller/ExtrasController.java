@@ -7,6 +7,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.Operation;
 import com.tomato.tomato_live.config.Provisioning.Eval;
 import com.tomato.tomato_live.dto.Api.*;
 import com.tomato.tomato_live.repository.Store.Users;
@@ -15,7 +17,7 @@ import com.tomato.tomato_live.support.SupportService;
 
 public final class ExtrasController {
     private ExtrasController() { }
-    @RestController
+    @RestController @SecurityRequirement(name="bearerAuth")
     public static class SupportApi {
         private final SupportService support;
         public SupportApi(SupportService support) { this.support=support; }
@@ -26,10 +28,11 @@ public final class ExtrasController {
     public static class EvalApi {
         private final Eval eval;
         public EvalApi(Eval eval) { this.eval=eval; }
+        @Operation(summary="Provision evaluation actors",description="Disabled by default; requires EVAL_ENABLED=true and the X-Eval-Token environment secret.")
         @PostMapping("/api/eval/actors") public Actors provision(@RequestHeader(value="X-Eval-Token",required=false) String token,
                 @Valid @RequestBody Provision req) { return eval.provision(token,req); }
     }
-    @RestController @RequestMapping("/api/admin") @PreAuthorize("hasRole('ADMIN')")
+    @RestController @RequestMapping("/api/admin") @PreAuthorize("hasRole('ADMIN')") @SecurityRequirement(name="bearerAuth")
     public static class AdminApi {
         private final Users users;
         public AdminApi(Users users) { this.users=users; }

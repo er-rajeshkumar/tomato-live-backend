@@ -124,7 +124,7 @@ public final class Core {
         public OrderView view(Order order) {
             return new OrderView(order.getOrderId(),order.getStatus(),order.getTotalAmount(), order.getRestaurantId(),
                     deliveries.findByOrderId(order.getOrderId()).map(Delivery::getRiderId).orElse(null),
-                    order.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
+                    order.getCreatedAt().toInstant(java.time.ZoneOffset.UTC));
         }
         @Transactional(readOnly=true) public OrderView get(Long user, String role, Long id) {
             Order o=orders.findById(id).orElseThrow(Core::missing); authorize(user,role,o); return view(o);

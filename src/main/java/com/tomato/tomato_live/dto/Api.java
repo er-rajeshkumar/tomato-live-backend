@@ -27,7 +27,7 @@ public final class Api {
     public record OfferView(@JsonProperty("offer_id") Long offerId, @JsonProperty("order_id") Long orderId,
                             Instant expiresAt) { }
     public record OffersView(List<OfferView> offers) { }
-    public record Ask(@NotNull @Positive Long orderId, @NotBlank String question) { }
+    public record Ask(@Positive Long orderId, @NotBlank String question) { }
     public record Answer(String answer, OrderView order) { }
     public record Nearby(@DecimalMin("-90") @DecimalMax("90") double lat, @DecimalMin("-180") @DecimalMax("180") double lng) { }
     public record Provision(@Min(0) @Max(200) int riders, @Min(0) @Max(200) int restaurants,

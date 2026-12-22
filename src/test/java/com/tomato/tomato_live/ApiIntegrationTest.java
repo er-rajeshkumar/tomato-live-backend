@@ -1,0 +1,190 @@
+package com.tomato.tomato_live;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import com.tomato.tomato_live.entity.Domain.*;
+import com.tomato.tomato_live.repository.Store.*;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tomato.tomato_live.dispatch.Dispatch.Handler;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import com.tomato.tomato_live.service.Core.ActorsService;
+import com.tomato.tomato_live.service.Core.OrdersService;
+import com.tomato.tomato_live.dto.Api.*;
+import com.tomato.tomato_live.payment.PaymentWorkflow;
+import com.tomato.tomato_live.tracking.RiderTracker;
+
+@SpringBootTest @AutoConfigureMockMvc @Testcontainers(disabledWithoutDocker=true)
+class ApiIntegrationTest {
+    @Container static MySQLContainer<?> mysql=new MySQLContainer<>("mysql:8.4").withDatabaseName("tomato_live");
+    @Container static GenericContainer<?> redis=new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+    @DynamicPropertySource static void config(DynamicPropertyRegistry props) {
+        props.add("spring.datasource.url",mysql::getJdbcUrl);
+        props.add("spring.datasource.username",mysql::getUsername);
+        props.add("spring.datasource.password",mysql::getPassword);
+        props.add("spring.data.redis.host",redis::getHost);
+        props.add("spring.data.redis.port",() -> redis.getMappedPort(6379));
+        props.add("app.jwt-secret",() -> "integration-only-32-byte-jwt-key-change-me");
+        props.add("app.webhook-secret",() -> "test-only-hmac-key");
+    }
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired Handler dispatch;
+    @Autowired Offers offers;
+    @Autowired Deliveries deliveries;
+    @Autowired JwtDecoder decoder;
+    @Autowired ActorsService actors;
+    @Autowired OrdersService orderService;
+    @Autowired PaymentWorkflow paymentWorkflow;
+    @Autowired RiderTracker riderTracker;
+    private JsonNode postJson(String url,String body,String token) throws Exception {
+        var req=post(url).contentType(MediaType.APPLICATION_JSON).content(body);
+        if(token!=null) req.header("Authorization","Bearer "+token);
+        return json.readTree(mvc.perform(req).andExpect(status().is2xxSuccessful()).andReturn().getResponse().getContentAsString());
+    }
+    private JsonNode register(String role,String name) throws Exception {
+        String email="e"+java.util.UUID.randomUUID()+"@example.org";
+        return postJson("/api/auth/register",json.writeValueAsString(java.util.Map.of("role",role,"email",email,
+                "password","test-password-123", "name",name,"lat",28.6139,"lng",77.2090)),null);
+    }
+    @Test void orderPaymentOfferAndSseWorkEndToEnd() throws Exception {
+        JsonNode restaurant=register("RESTAURANT","Kitchen"), customer=register("CUSTOMER","Guest"), rider=register("RIDER","Rider");
+        String restaurantToken=restaurant.get("token").asText(), customerToken=customer.get("token").asText(), riderToken=rider.get("token").asText();
+        long restaurantId=restaurant.get("actorId").asLong(), riderId=rider.get("actorId").asLong();
+        long product=postJson("/api/restaurants/menu","{\"name\":\"Meal\",\"price\":7.25}",restaurantToken).get("id").asLong();
+        mvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized());
+        String request="{\"restaurantId\":"+restaurantId+",\"items\":[{\"menuItemId\":"+product+",\"quantity\":2}]}";
+        var create=post("/api/orders").header("Authorization","Bearer "+customerToken).header("Idempotency-Key","replay-1")
+            .contentType(MediaType.APPLICATION_JSON).content(request);
+        long orderId=json.readTree(mvc.perform(create).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("orderId").asLong();
+        mvc.perform(post("/api/orders").header("Authorization","Bearer "+customerToken).header("Idempotency-Key","replay-1")
+            .contentType(MediaType.APPLICATION_JSON).content(request)).andExpect(status().isCreated()).andExpect(jsonPath("$.orderId").value(orderId));
+        mvc.perform(get("/api/orders/"+orderId).header("Authorization","Bearer "+restaurantToken)).andExpect(status().isOk());
+        String event="{\"event_id\":\"paid-"+orderId+"\",\"order_id\":"+orderId+",\"status\":\"SUCCESS\"}";
+        byte[] raw=event.getBytes(StandardCharsets.UTF_8);
+        long timestamp=Instant.now().getEpochSecond();
+        Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec("test-only-hmac-key".getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
+        mac.update((timestamp+".").getBytes(StandardCharsets.UTF_8));
+        String signature="t="+timestamp+",v1="+HexFormat.of().formatHex(mac.doFinal(raw));
+        mvc.perform(post("/api/payments/webhook").header("X-Signature",signature).content(raw)).andExpect(status().isOk());
+        mvc.perform(post("/api/payments/webhook").header("X-Signature",signature).content(raw)).andExpect(status().isOk());
+        mvc.perform(get("/api/orders/"+orderId).header("Authorization","Bearer "+customerToken)).andExpect(jsonPath("$.status").value("ACCEPTED"));
+        mvc.perform(post("/api/riders/"+riderId+"/location").header("Authorization","Bearer "+riderToken)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"lat\":28.6139,\"lng\":77.2090}")).andExpect(status().isNoContent());
+        dispatch.offerNext(orderId);
+        long offerId=json.readTree(mvc.perform(get("/api/riders/"+riderId+"/offers").header("Authorization","Bearer "+riderToken))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("offers").get(0).get("offer_id").asLong();
+        mvc.perform(post("/api/riders/"+riderId+"/offers/"+offerId+"/accept").header("Authorization","Bearer "+riderToken)).andExpect(status().isOk());
+        mvc.perform(post("/api/riders/"+riderId+"/offers/"+offerId+"/accept").header("Authorization","Bearer "+riderToken)).andExpect(status().isConflict());
+        mvc.perform(get("/api/orders/"+orderId+"/track").header("Authorization","Bearer "+customerToken).accept(MediaType.TEXT_EVENT_STREAM))
+            .andExpect(request().asyncStarted());
+    }
+    @Test void concurrentRidersCannotBothClaimTheSameOrder() throws Exception {
+        JsonNode restaurant=register("RESTAURANT","Kitchen"), customer=register("CUSTOMER","Guest");
+        JsonNode rider1=register("RIDER","Rider 1"),rider2=register("RIDER","Rider 2");
+        long restaurantId=restaurant.get("actorId").asLong();
+        long product=postJson("/api/restaurants/menu","{\"name\":\"Food\",\"price\":10}",restaurant.get("token").asText()).get("id").asLong();
+        String request="{\"restaurantId\":"+restaurantId+",\"items\":[{\"menuItemId\":"+product+",\"quantity\":1}]}";
+        long orderId=json.readTree(mvc.perform(post("/api/orders").header("Authorization","Bearer "+customer.get("token").asText())
+            .header("Idempotency-Key",java.util.UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content(request))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("orderId").asLong();
+        String body="{\"event_id\":\"race-"+orderId+"\",\"order_id\":"+orderId+",\"status\":\"SUCCESS\"}";
+        long now=Instant.now().getEpochSecond();
+        Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec("test-only-hmac-key".getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
+        mac.update((now+".").getBytes(StandardCharsets.UTF_8));
+        mvc.perform(post("/api/payments/webhook").header("X-Signature","t="+now+",v1="+HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8))))
+            .content(body)).andExpect(status().isOk());
+        var offersForRiders=new java.util.ArrayList<Long>();
+        for(JsonNode actor:java.util.List.of(rider1,rider2)) {
+            long riderId=actor.get("actorId").asLong();
+            mvc.perform(post("/api/riders/"+riderId+"/location").header("Authorization","Bearer "+actor.get("token").asText())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"lat\":28.6139,\"lng\":77.2090}")).andExpect(status().isNoContent());
+            DeliveryOffer offer=new DeliveryOffer();offer.setOrderId(orderId);offer.setRiderId(riderId);offer.setExpiresAt(Instant.now().plusSeconds(30));
+            offersForRiders.add(offers.save(offer).getId());
+        }
+        long user1=Long.parseLong(decoder.decode(rider1.get("token").asText()).getSubject());
+        long user2=Long.parseLong(decoder.decode(rider2.get("token").asText()).getSubject());
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch start=new CountDownLatch(1);
+            var a=pool.submit(() -> { start.await(); try { dispatch.accept(user1,rider1.get("actorId").asLong(),offersForRiders.get(0));return true; } catch(RuntimeException e) { return false; } });
+            var b=pool.submit(() -> { start.await(); try { dispatch.accept(user2,rider2.get("actorId").asLong(),offersForRiders.get(1));return true; } catch(RuntimeException e) { return false; } });
+            start.countDown();
+            assertNotEquals(a.get(20,TimeUnit.SECONDS),b.get(20,TimeUnit.SECONDS));
+            assertNotNull(deliveries.findByOrderId(orderId).orElseThrow().getRiderId());
+        } finally { pool.shutdownNow(); }
+    }
+    @Test @EnabledIfEnvironmentVariable(named="RUN_SIMULATION",matches="true")
+    void simulateTwoHundredOrdersAndOneHundredRiders() throws Exception {
+        String suffix=java.util.UUID.randomUUID().toString();
+        Token restaurant=actors.register(new Register("restaurant-"+suffix+"@test.invalid","simulation-only-password",Role.RESTAURANT,"Sim restaurant",28.6139,77.209));
+        Token customer=actors.register(new Register("customer-"+suffix+"@test.invalid","simulation-only-password",Role.CUSTOMER,null,null,null));
+        long restaurantUser=Long.parseLong(decoder.decode(restaurant.token()).getSubject());
+        long customerUser=Long.parseLong(decoder.decode(customer.token()).getSubject());
+        long menuItem=actors.addMenu(restaurantUser,new MenuCreate("Meal",new java.math.BigDecimal("10.00"))).getId();
+        var users=new java.util.HashMap<Long,Long>();
+        for(int i=0;i<100;i++) {
+            Token rider=actors.register(new Register("rider-"+i+"-"+suffix+"@test.invalid","simulation-only-password",Role.RIDER,null,null,null));
+            long riderUser=Long.parseLong(decoder.decode(rider.token()).getSubject());
+            users.put(rider.actorId(),riderUser);
+            riderTracker.ping(riderUser,rider.actorId(),new Location(28.6139+i*0.00001,77.209));
+        }
+        for(int i=0;i<200;i++) {
+            if(i%20==0) for(var actor:users.entrySet())
+                riderTracker.ping(actor.getValue(),actor.getKey(),new Location(28.6139,77.209));
+            long id=orderService.create(customerUser,"sim-"+suffix+"-"+i,
+                new CreateOrder(restaurant.actorId(),java.util.List.of(new Line(menuItem,1)))).orderId();
+            byte[] body=("{\"event_id\":\"sim-"+suffix+"-"+i+"\",\"order_id\":"+id+",\"status\":\"SUCCESS\"}").getBytes(StandardCharsets.UTF_8);
+            long now=Instant.now().getEpochSecond();
+            Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec("test-only-hmac-key".getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
+            mac.update((now+".").getBytes(StandardCharsets.UTF_8));
+            paymentWorkflow.receive("t="+now+",v1="+HexFormat.of().formatHex(mac.doFinal(body)),body);
+            dispatch.offerNext(id);
+            DeliveryOffer pending=offers.findFirstByOrderIdAndStatus(id,OfferStatus.PENDING).orElseThrow();
+            assertEquals(id,dispatch.accept(users.get(pending.getRiderId()),pending.getRiderId(),pending.getId()));
+            assertNotNull(deliveries.findByOrderId(id).orElseThrow().getRiderId());
+        }
+    }
+    @Test void concurrentIdenticalRequestsProduceOnlyOneOrder() throws Exception {
+        JsonNode restaurant=register("RESTAURANT","Kitchen"), customer=register("CUSTOMER","Guest");
+        long restaurantId=restaurant.get("actorId").asLong();
+        long product=postJson("/api/restaurants/menu","{\"name\":\"Food\",\"price\":10}",restaurant.get("token").asText()).get("id").asLong();
+        String request="{\"restaurantId\":"+restaurantId+",\"items\":[{\"menuItemId\":"+product+",\"quantity\":1}]}";
+        String token=customer.get("token").asText(), key=java.util.UUID.randomUUID().toString();
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch start=new CountDownLatch(1);
+            java.util.concurrent.Callable<Long> submit=() -> {
+                start.await();
+                return json.readTree(mvc.perform(post("/api/orders").header("Authorization","Bearer "+token)
+                    .header("Idempotency-Key",key).contentType(MediaType.APPLICATION_JSON).content(request))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("orderId").asLong();
+            };
+            var first=pool.submit(submit);var second=pool.submit(submit);start.countDown();
+            assertEquals(first.get(20,TimeUnit.SECONDS),second.get(20,TimeUnit.SECONDS));
+        } finally {pool.shutdownNow();}
+    }
+}

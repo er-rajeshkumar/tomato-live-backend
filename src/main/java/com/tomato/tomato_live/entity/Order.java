@@ -2,7 +2,7 @@ package com.tomato.tomato_live.entity;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.time.Instant;
+import java.time.ZoneOffset;
 
 import com.tomato.tomato_live.enums.OrderStatus;
 
@@ -45,7 +45,7 @@ public class Order {
 	private BigDecimal totalAmount;
 	
 	@Column(name = "created_at", nullable = false, updatable = false)
-	private LocalDateTime createdAt = LocalDateTime.now();
+	private LocalDateTime createdAt = LocalDateTime.now(ZoneOffset.UTC);
 	@Column(name = "idempotency_key", nullable = false, length = 128)
 	private String idempotencyKey;
 	@Column(name = "request_hash", nullable = false, length = 64)

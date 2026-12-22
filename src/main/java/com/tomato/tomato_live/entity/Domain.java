@@ -43,7 +43,7 @@ public final class Domain {
         @Column(nullable=false, precision=12, scale=2) private BigDecimal price;
         @Column(nullable=false) private boolean active = true;
     }
-    @Entity @Table(name="riders") @Getter @Setter
+    @Entity(name="Rider") @Table(name="riders") @Getter @Setter
     public static class Rider {
         @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
         @Column(name="user_id", nullable=false, unique=true) private Long userId;
@@ -84,9 +84,10 @@ public final class Domain {
     public static class PaymentEvent {
         @Id @Column(name="event_id", length=128) private String eventId;
         @Column(name="order_id", nullable=false) private Long orderId;
+        @Enumerated(EnumType.STRING) @Column(nullable=false) private PaymentStatus status;
         @Column(name="received_at", nullable=false) private Instant receivedAt = Instant.now();
     }
-    @Entity @Table(name="deliveries") @Getter @Setter
+    @Entity(name="Delivery") @Table(name="deliveries") @Getter @Setter
     public static class Delivery {
         @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
         @Column(name="order_id", nullable=false, unique=true) private Long orderId;

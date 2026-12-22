@@ -7,6 +7,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.Operation;
 import com.tomato.tomato_live.dispatch.Dispatch.Handler;
 import com.tomato.tomato_live.dto.Api.*;
 import com.tomato.tomato_live.payment.PaymentWorkflow;
@@ -19,12 +21,13 @@ public final class WorkflowController {
     public static class PaymentsApi {
         private final PaymentWorkflow payments;
         public PaymentsApi(PaymentWorkflow payments) { this.payments=payments; }
+        @Operation(summary="Payment provider webhook",description="X-Signature: t=<unix seconds>,v1=<HMAC-SHA256 hex of timestamp + '.' + raw body>. Timestamp window: 5 minutes. Not JWT-authenticated.")
         @PostMapping("/api/payments/webhook")
         public Map<String,String> webhook(@RequestHeader(value="X-Signature",required=false) String signature,@RequestBody byte[] raw) {
             payments.receive(signature,raw);return Map.of("status","received");
         }
     }
-    @RestController @RequestMapping("/api/riders/{id}") @PreAuthorize("hasRole('RIDER')")
+    @RestController @RequestMapping("/api/riders/{id}") @PreAuthorize("hasRole('RIDER')") @SecurityRequirement(name="bearerAuth")
     public static class RidersApi {
         private final RiderTracker tracker; private final Handler dispatch;
         public RidersApi(RiderTracker tracker,Handler dispatch) { this.tracker=tracker;this.dispatch=dispatch; }

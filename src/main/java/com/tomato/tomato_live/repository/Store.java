@@ -39,6 +39,8 @@ public final class Store {
     public interface Events extends JpaRepository<PaymentEvent,String> { }
     public interface Deliveries extends JpaRepository<Delivery,Long> {
         Optional<Delivery> findByOrderId(Long id);
+        @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select d from Delivery d where d.orderId=:id")
+        Optional<Delivery> lockByOrderId(@Param("id") Long id);
         List<Delivery> findByRiderIdAndCompletedAtIsNull(Long riderId);
     }
     public interface Offers extends JpaRepository<DeliveryOffer,Long> {

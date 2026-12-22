@@ -1,0 +1,1 @@
+ALTER TABLE orders MODIFY request_hash VARCHAR(64) NOT NULL;

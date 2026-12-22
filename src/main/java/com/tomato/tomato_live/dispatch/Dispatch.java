@@ -13,6 +13,7 @@ import org.springframework.data.redis.connection.RedisGeoCommands.GeoRadiusComma
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import com.tomato.tomato_live.dto.Api.OfferView;
 import com.tomato.tomato_live.entity.Domain.*;
@@ -83,7 +84,8 @@ public final class Dispatch {
             return offers.findByRiderIdAndStatusAndExpiresAtAfter(riderId,OfferStatus.PENDING,Instant.now()).stream()
                 .map(o -> new OfferView(o.getId(),o.getOrderId(),o.getExpiresAt())).toList();
         }
-        @Transactional public Long accept(Long user,Long riderId,Long offerId) {
+        // Earlier rider/offer reads must not freeze a REPEATABLE_READ snapshot before the order lock.
+        @Transactional(isolation=Isolation.READ_COMMITTED) public Long accept(Long user,Long riderId,Long offerId) {
             if(!actors.rider(user).equals(riderId)) throw Core.forbidden();
             DeliveryOffer existing=offers.findById(offerId).orElseThrow(Core::missing);
             if(!existing.getRiderId().equals(riderId)) throw Core.forbidden();

@@ -10,6 +10,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import com.tomato.tomato_live.dto.Api.*;
 import com.tomato.tomato_live.entity.Domain.MenuItem;
 import com.tomato.tomato_live.service.Core;
@@ -29,7 +30,7 @@ public final class CoreController {
         public Token register(@Valid @RequestBody Register request) { return actors.register(request); }
         @PostMapping("/login") public Token login(@Valid @RequestBody Login request) { return actors.login(request); }
     }
-    @RestController
+    @RestController @SecurityRequirement(name="bearerAuth")
     public static class OrdersApi {
         private final OrdersService orders; private final Lifecycle lifecycle; private final Tracking tracking;
         public OrdersApi(OrdersService orders,Lifecycle lifecycle,Tracking tracking) {
@@ -58,7 +59,7 @@ public final class CoreController {
             return tracking.subscribe(Tokens.userId(jwt),jwt.getClaimAsString("role"),id);
         }
     }
-    @RestController
+    @RestController @SecurityRequirement(name="bearerAuth")
     public static class MenuApi {
         private final ActorsService actors;
         public MenuApi(ActorsService actors) { this.actors=actors; }

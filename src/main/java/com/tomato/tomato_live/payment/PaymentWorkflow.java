@@ -47,13 +47,18 @@ public class PaymentWorkflow {
         if(!verify(signature,raw)) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid webhook signature or timestamp");
         Webhook event;
         try { event=json.readValue(raw,Webhook.class); } catch(Exception e) { throw Core.bad("Invalid webhook JSON"); }
-        if(event.eventId()==null || event.eventId().isBlank() || event.eventId().length()>128 || event.orderId()==null || event.orderId()<1 ||
+        if(event==null || event.eventId()==null || event.eventId().isBlank() || event.eventId().length()>128 || event.orderId()==null || event.orderId()<1 ||
            !("SUCCESS".equals(event.status()) || "FAILED".equals(event.status()))) throw Core.bad("Invalid payment event");
         apply(event);
     }
     private void apply(Webhook event) {
         Order order=orders.lock(event.orderId()).orElseThrow(Core::missing);
-        if(events.existsById(event.eventId())) return;
+        var existing=events.findById(event.eventId());
+        if(existing.isPresent()) {
+            if(!existing.get().getOrderId().equals(event.orderId()) || !existing.get().getStatus().name().equals(event.status()))
+                throw Core.conflict("Payment event ID reused with different contents");
+            return;
+        }
         Payment payment=payments.findByOrderId(order.getOrderId()).orElseThrow(Core::missing);
         if(payment.getStatus()==PaymentStatus.PENDING) {
             if(event.status().equals("SUCCESS")) {
@@ -61,6 +66,7 @@ public class PaymentWorkflow {
                 payment.setStatus(PaymentStatus.SUCCESS); lifecycle.paymentAccepted(order);
             } else payment.setStatus(PaymentStatus.FAILED);
         } else if(!payment.getStatus().name().equals(event.status())) throw Core.conflict("Conflicting payment result");
-        PaymentEvent saved=new PaymentEvent(); saved.setEventId(event.eventId()); saved.setOrderId(order.getOrderId()); events.save(saved);
+        PaymentEvent saved=new PaymentEvent(); saved.setEventId(event.eventId()); saved.setOrderId(order.getOrderId());
+        saved.setStatus(PaymentStatus.valueOf(event.status())); events.save(saved);
     }
 }

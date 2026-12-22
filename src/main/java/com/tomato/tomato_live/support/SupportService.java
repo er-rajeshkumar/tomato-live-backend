@@ -10,6 +10,7 @@ import com.tomato.tomato_live.dto.Api.*;
 import com.tomato.tomato_live.entity.Domain.*;
 import com.tomato.tomato_live.repository.Store.*;
 import com.tomato.tomato_live.service.Core.OrdersService;
+import com.tomato.tomato_live.service.Core;
 
 @Service
 public class SupportService {
@@ -19,7 +20,8 @@ public class SupportService {
     }
     @Transactional(readOnly=true) @PreAuthorize("hasRole('CUSTOMER')")
     public Answer ask(Long user,Ask request) {
-        OrderView order=orders.get(user,"CUSTOMER",request.orderId());
+        Long orderId=request.orderId()!=null ? request.orderId() : orders.mine(user).stream().findFirst().orElseThrow(Core::missing).orderId();
+        OrderView order=orders.get(user,"CUSTOMER",orderId);
         Payment payment=payments.findByOrderId(order.orderId()).orElse(null);
         Delivery delivery=deliveries.findByOrderId(order.orderId()).orElse(null);
         String question=request.question().toLowerCase(Locale.ROOT);

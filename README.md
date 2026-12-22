@@ -1,0 +1,35 @@
+# Tomato Live
+
+Java 21 / Spring Boot 3.5 modular-monolith food-delivery backend. MySQL is the source of truth; Redis GEO accelerates nearby-rider discovery. See [ARCHITECTURE.md](ARCHITECTURE.md) for transactions, state transitions and operational limits.
+
+## Requirements
+
+- JDK 21, Maven wrapper, MySQL 8+, Redis 7+; Docker/Compose optional for local services.
+- Set `JAVA_HOME` to a JDK, not a JRE. Windows: `mvnw.cmd clean test`; Unix: `./mvnw clean test`.
+
+## Configuration and launch
+
+1. Copy `.env.example` to `.env`; **replace** all placeholder passwords/secrets with independently generated, strong values. Do not commit `.env`. The published development webhook test secret `whsec_aiopen_r2_test` can be used *only* for local testing, via `WEBHOOK_SECRET`.
+2. `docker compose --env-file .env up --build` starts MySQL (host port 3307), Redis (6379) and the application (8080). MySQL and Redis have health checks. If running the app on the host instead, start dependencies with `docker compose --env-file .env up -d mysql redis`, export `DB_URL`, `DB_USER`, `DB_PASSWORD`, `REDIS_HOST`, `JWT_SECRET`, `WEBHOOK_SECRET`, and run `mvnw.cmd spring-boot:run`.
+3. Flyway applies `V1`–`V3` on a new database; JPA schema validation prevents accidental schema drift. Do not use Hibernate `ddl-auto=update` in deployed environments.
+4. Swagger UI: `http://localhost:8080/docs` (`/v3/api-docs` for the raw OpenAPI document); health: `/actuator/health`.
+
+Required env: `DB_PASSWORD`, `JWT_SECRET` (at least 32 bytes), `WEBHOOK_SECRET`. `DB_URL`, `DB_USER`, `REDIS_HOST`, `REDIS_PORT`, `RIDER_CAPACITY` are configurable. Optional `ADMIN_EMAIL`/`ADMIN_PASSWORD` bootstrap an administrator on first startup; choose a long password. `EVAL_ENABLED` defaults to `false`; evaluation additionally requires `EVAL_TOKEN` (32+ characters), sent in `X-Eval-Token`.
+
+## API walk-through
+
+Register customer/restaurant/rider with `POST /api/auth/register` (`email`, `password`, `role`; restaurants also require `name`, `lat`, `lng`). `POST /api/auth/login` issues a signed JWT. Use `Authorization: Bearer <token>` on protected calls. Restaurant creates catalog entries with `POST /api/restaurants/menu` (`name`, `price`). `GET /api/restaurants/{id}/menu` lists them.
+
+Customer submits `POST /api/orders` with `Idempotency-Key` and JSON `{ "restaurantId": 1, "items": [{ "menuItemId": 1, "quantity": 2 }] }`. The server uses stored menu prices and returns `PLACED`. A matching retry returns the original order; a conflicting payload returns 409. Customer lists orders with `GET /api/orders`, restaurant lists incoming orders with `GET /api/restaurants/orders` (first 50). `GET /api/orders/{id}` enforces ownership. `POST /api/orders/{id}/status` accepts `{ "status": "READY" }` etc. Only the signed payment webhook can move PLACED to ACCEPTED; restaurant moves ACCEPTED to READY; assigned rider moves READY to PICKED_UP and PICKED_UP to DELIVERED; customer may cancel only unpaid PLACED orders.
+
+For `POST /api/payments/webhook`, send raw JSON `{ "event_id": "evt-1", "order_id": 1, "status": "SUCCESS" }`. The header is `X-Signature: t=<unix_seconds>,v1=<lowercase hex HMAC_SHA256(WEBHOOK_SECRET, "<t>." + raw body)>`. Timestamp tolerance is 300 seconds; event IDs are persisted for deduplication. Never reserialize the JSON before computing its signature. An external payment gateway integration/checkout is **not** included: the webhook represents a verified payment-provider event, not an instruction to charge a card.
+
+Rider pings `POST /api/riders/{id}/location` (`lat`, `lng`). After payment, a background worker finds the nearest eligible rider within 20 km, offers for 30 seconds, then tries another. Fetch offers with `GET /api/riders/{id}/offers` (`offers[].offer_id`, `order_id`) and accept with `POST /api/riders/{id}/offers/{offerId}/accept`. For SSE use `GET /api/orders/{id}/track` with Bearer authentication; event names are `status`, `offer`, `assignment`, `location`. `POST /api/support/ask` takes `question` and optional `orderId` (otherwise the latest owned order) and returns only data backed by the customer’s order. The service explicitly reports when ETA is unknown.
+
+Evaluation `POST /api/eval/actors` is disabled unless `EVAL_ENABLED=true` **and** a 32+ character `EVAL_TOKEN` is configured. Include `X-Eval-Token` and e.g. `{ "riders": 10, "restaurants": 5, "customers": 10, "near": { "lat": 28.6139, "lng": 77.209 }, "rider_capacity": 2 }`. It returns actor IDs, tokens, capacity; also seeds restaurant menus and rider locations. Never enable this endpoint on a public production deployment.
+
+## Tests and deployment
+
+`mvnw.cmd clean test` runs JUnit/Mockito unit tests and MySQL/Redis Testcontainers integration tests when a Docker daemon is available. Tests include raw-signature validation, order calculation, state guards, expiry, capacity, replay, JWT API access, SSE subscription and simultaneous acceptance. To run the **opt-in functional simulation**, set `RUN_SIMULATION=true` and run `mvnw.cmd -Dtest=ApiIntegrationTest#simulateTwoHundredOrdersAndOneHundredRiders test` (requires Docker). The simulation creates 200 orders/100 riders, but is not a throughput benchmark. `mvnw.cmd clean package` produces the jar. Container deployment uses a non-root JRE runtime; provide real environment secrets through your platform secret store rather than image layers.
+
+**Known gaps (do not describe these as production-ready):** SSE subscriptions live only in one JVM; dispatch uses database polling rather than a message broker, the first 100 oldest unassigned orders may starve newer orders if none can find a rider, no geospatial search beyond 20 km, no payment-provider checkout/refunds, no measured 50,000-orders/day benchmark, and no distributed rate limiting or dead-letter queue. The functional simulation does not establish a performance SLA. These require additional work before multi-instance production operation. Protect and rotate any password that appeared in earlier Git commits before publishing this repository.
