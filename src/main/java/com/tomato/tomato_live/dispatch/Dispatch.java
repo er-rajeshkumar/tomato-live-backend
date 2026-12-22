@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.geo.Circle;
 import org.springframework.data.geo.Distance;
@@ -101,8 +102,14 @@ public final class Dispatch {
             rider.setActiveDeliveries(rider.getActiveDeliveries()+1);
             if(rider.getActiveDeliveries()>=rider.getCapacity()) rider.setStatus(RiderStatus.BUSY);
             Delivery delivery=new Delivery();delivery.setOrderId(order.getOrderId());delivery.setRiderId(riderId);delivery.setAssignedAt(Instant.now());
-            deliveries.save(delivery);offer.setStatus(OfferStatus.ACCEPTED);
+            try {
+                deliveries.save(delivery);
+            } catch(DataIntegrityViolationException ex) {
+                throw Core.conflict("Already assigned");
+            }
+            offer.setStatus(OfferStatus.ACCEPTED);
             tracking.afterCommit(order.getOrderId(),"assignment",riderId);
+            tracking.publishEtaAfterCommit(order.getOrderId());
             return delivery.getOrderId();
         }
     }

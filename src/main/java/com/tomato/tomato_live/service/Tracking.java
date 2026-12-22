@@ -8,21 +8,27 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import com.tomato.tomato_live.service.Core.OrdersService;
+import com.tomato.tomato_live.tracking.EtaEstimator;
 
 @Service
 public class Tracking {
     private final ConcurrentHashMap<Long,CopyOnWriteArrayList<SseEmitter>> clients=new ConcurrentHashMap<>();
     private final OrdersService orders;
-    public Tracking(OrdersService orders) { this.orders=orders; }
+    private final EtaEstimator eta;
+    public Tracking(OrdersService orders,EtaEstimator eta) { this.orders=orders; this.eta=eta; }
     public SseEmitter subscribe(Long user,String role,Long orderId) {
         var snapshot=orders.get(user,role,orderId);
         SseEmitter emitter=new SseEmitter(30*60*1000L);
         clients.computeIfAbsent(orderId,k -> new CopyOnWriteArrayList<>()).add(emitter);
         Runnable remove=() -> clients.getOrDefault(orderId,new CopyOnWriteArrayList<>()).remove(emitter);
         emitter.onCompletion(remove); emitter.onError(e -> remove.run()); emitter.onTimeout(remove);
-        try { emitter.send(SseEmitter.event().name("status").data(snapshot)); } catch(IOException ex) { remove.run(); emitter.complete(); }
+        try {
+            emitter.send(SseEmitter.event().name("status").data(snapshot));
+            emitter.send(SseEmitter.event().name("eta").data(eta.estimate(orderId)));
+        } catch(IOException ex) { remove.run(); emitter.complete(); }
         return emitter;
     }
+    public void publishEtaAfterCommit(Long orderId) { afterCommit(orderId,"eta",eta.estimate(orderId)); }
     public void afterCommit(Long id,String type,Object payload) {
         if(TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

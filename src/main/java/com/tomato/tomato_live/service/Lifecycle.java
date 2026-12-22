@@ -42,6 +42,7 @@ public class Lifecycle {
         }
         OrderView response=orderService.view(o);
         tracking.afterCommit(id,"status", response);
+        tracking.publishEtaAfterCommit(id);
         return response;
     }
     /** Payment is the only route from PLACED to ACCEPTED. Caller must hold the order lock. */
@@ -50,5 +51,6 @@ public class Lifecycle {
         o.setStatus(OrderStatus.ACCEPTED);
         History h=new History(); h.setOrderId(o.getOrderId()); h.setStatus(o.getStatus()); histories.save(h);
         tracking.afterCommit(o.getOrderId(),"status",orderService.view(o));
+        tracking.publishEtaAfterCommit(o.getOrderId());
     }
 }

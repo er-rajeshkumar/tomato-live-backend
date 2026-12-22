@@ -23,15 +23,19 @@ public class RiderTracker {
     }
     @Transactional public void ping(Long user,Long id,Location request) {
         if(!actors.rider(user).equals(id)) throw Core.forbidden();
-        if(!Double.isFinite(request.lat()) || !Double.isFinite(request.lng()) || Math.abs(request.lat())>90 || Math.abs(request.lng())>180) throw Core.bad("Invalid coordinates");
+        Double lat=request.lat(), lng=request.lng();
+        if(lat==null || lng==null || !Double.isFinite(lat) || !Double.isFinite(lng) || Math.abs(lat)>90 || Math.abs(lng)>180) throw Core.bad("Invalid coordinates");
         Rider rider=riders.lock(id).orElseThrow(Core::missing);
         rider.setLastSeen(Instant.now());
         rider.setStatus(rider.getActiveDeliveries()>=rider.getCapacity()?RiderStatus.BUSY:RiderStatus.AVAILABLE);
         RiderLocation location=locations.findById(id).orElseGet(RiderLocation::new);
-        location.setRiderId(id);location.setLat(request.lat());location.setLng(request.lng());location.setUpdatedAt(rider.getLastSeen());
+        location.setRiderId(id);location.setLat(lat);location.setLng(lng);location.setUpdatedAt(rider.getLastSeen());
         locations.save(location);
-        redis.opsForGeo().add(GEO,new Point(request.lng(),request.lat()),id.toString());
-        for(Delivery d:deliveries.findByRiderIdAndCompletedAtIsNull(id)) tracking.afterCommit(d.getOrderId(),"location",request);
+        redis.opsForGeo().add(GEO,new Point(lng,lat),id.toString());
+        for(Delivery d:deliveries.findByRiderIdAndCompletedAtIsNull(id)) {
+            tracking.afterCommit(d.getOrderId(),"location",request);
+            tracking.publishEtaAfterCommit(d.getOrderId());
+        }
     }
     @Scheduled(fixedDelay=5000) @Transactional
     public void expire() {

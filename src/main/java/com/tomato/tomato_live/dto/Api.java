@@ -20,8 +20,8 @@ public final class Api {
     public record Line(@NotNull @Positive Long menuItemId, @Positive int quantity) { }
     public record CreateOrder(@NotNull @Positive Long restaurantId, @NotEmpty List<@Valid Line> items) { }
     public record StatusChange(@NotNull OrderStatus status) { }
-    public record Location(@DecimalMin("-90") @DecimalMax("90") double lat,
-                           @DecimalMin("-180") @DecimalMax("180") double lng) { }
+    public record Location(@NotNull @DecimalMin("-90") @DecimalMax("90") Double lat,
+                           @NotNull @DecimalMin("-180") @DecimalMax("180") Double lng) { }
     public record OrderView(Long orderId, OrderStatus status, BigDecimal totalAmount,
                             Long restaurantId, Long riderId, Instant createdAt) { }
     public record OfferView(@JsonProperty("offer_id") Long offerId, @JsonProperty("order_id") Long orderId,
@@ -29,7 +29,9 @@ public final class Api {
     public record OffersView(List<OfferView> offers) { }
     public record Ask(@Positive Long orderId, @NotBlank String question) { }
     public record Answer(String answer, OrderView order) { }
-    public record Nearby(@DecimalMin("-90") @DecimalMax("90") double lat, @DecimalMin("-180") @DecimalMax("180") double lng) { }
+    public record Nearby(@NotNull @DecimalMin("-90") @DecimalMax("90") Double lat,
+                         @NotNull @DecimalMin("-180") @DecimalMax("180") Double lng) { }
+    public record EtaView(boolean available, Integer minutes, String reason) { }
     public record Provision(@Min(0) @Max(200) int riders, @Min(0) @Max(200) int restaurants,
                             @Min(0) @Max(200) int customers, @NotNull @Valid Nearby near,
                             @JsonProperty("rider_capacity") @Min(1) @Max(10) int riderCapacity) { }

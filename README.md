@@ -24,7 +24,7 @@ Customer submits `POST /api/orders` with `Idempotency-Key` and JSON `{ "restaura
 
 For `POST /api/payments/webhook`, send raw JSON `{ "event_id": "evt-1", "order_id": 1, "status": "SUCCESS" }`. The header is `X-Signature: t=<unix_seconds>,v1=<lowercase hex HMAC_SHA256(WEBHOOK_SECRET, "<t>." + raw body)>`. Timestamp tolerance is 300 seconds; event IDs are persisted for deduplication. Never reserialize the JSON before computing its signature. An external payment gateway integration/checkout is **not** included: the webhook represents a verified payment-provider event, not an instruction to charge a card.
 
-Rider pings `POST /api/riders/{id}/location` (`lat`, `lng`). After payment, a background worker finds the nearest eligible rider within 20 km, offers for 30 seconds, then tries another. Fetch offers with `GET /api/riders/{id}/offers` (`offers[].offer_id`, `order_id`) and accept with `POST /api/riders/{id}/offers/{offerId}/accept`. For SSE use `GET /api/orders/{id}/track` with Bearer authentication; event names are `status`, `offer`, `assignment`, `location`. `POST /api/support/ask` takes `question` and optional `orderId` (otherwise the latest owned order) and returns only data backed by the customer’s order. The service explicitly reports when ETA is unknown.
+Rider pings `POST /api/riders/{id}/location` (`lat`, `lng`). After payment, a background worker finds the nearest eligible rider within 20 km, offers for 30 seconds, then tries another. Fetch offers with `GET /api/riders/{id}/offers` (`offers[].offer_id`, `order_id`) and accept with `POST /api/riders/{id}/offers/{offerId}/accept`. For SSE use `GET /api/orders/{id}/track` with Bearer authentication; event names are `status`, `offer`, `assignment`, `location`, `eta`. ETA is intentionally conservative: pickup ETA is estimated from rider-to-restaurant distance when possible, otherwise the API emits an explicit reason why ETA is unavailable. `POST /api/support/ask` takes `question` and optional `orderId` (otherwise the latest owned order) and returns only data backed by the customer’s order. The service explicitly reports when ETA is unknown.
 
 Evaluation `POST /api/eval/actors` is disabled unless `EVAL_ENABLED=true` **and** a 32+ character `EVAL_TOKEN` is configured. Include `X-Eval-Token` and e.g. `{ "riders": 10, "restaurants": 5, "customers": 10, "near": { "lat": 28.6139, "lng": 77.209 }, "rider_capacity": 2 }`. It returns actor IDs, tokens, capacity; also seeds restaurant menus and rider locations. Never enable this endpoint on a public production deployment.
 
@@ -32,4 +32,19 @@ Evaluation `POST /api/eval/actors` is disabled unless `EVAL_ENABLED=true` **and*
 
 `mvnw.cmd clean test` runs JUnit/Mockito unit tests and MySQL/Redis Testcontainers integration tests when a Docker daemon is available. Tests include raw-signature validation, order calculation, state guards, expiry, capacity, replay, JWT API access, SSE subscription and simultaneous acceptance. To run the **opt-in functional simulation**, set `RUN_SIMULATION=true` and run `mvnw.cmd -Dtest=ApiIntegrationTest#simulateTwoHundredOrdersAndOneHundredRiders test` (requires Docker). The simulation creates 200 orders/100 riders, but is not a throughput benchmark. `mvnw.cmd clean package` produces the jar. Container deployment uses a non-root JRE runtime; provide real environment secrets through your platform secret store rather than image layers.
 
-**Known gaps (do not describe these as production-ready):** SSE subscriptions live only in one JVM; dispatch uses database polling rather than a message broker, the first 100 oldest unassigned orders may starve newer orders if none can find a rider, no geospatial search beyond 20 km, no payment-provider checkout/refunds, no measured 50,000-orders/day benchmark, and no distributed rate limiting or dead-letter queue. The functional simulation does not establish a performance SLA. These require additional work before multi-instance production operation. Protect and rotate any password that appeared in earlier Git commits before publishing this repository.
+For repeatable local runs, two test profiles are available:
+
+- `mvnw.cmd -Punit-tests test` runs all tests except `*IntegrationTest`.
+- `mvnw.cmd -Pintegration-tests test` runs only `*IntegrationTest` classes.
+
+If Testcontainers reports "Could not find a valid Docker environment" on Windows while `docker info` works, check `%USERPROFILE%\\.testcontainers.properties` and remove stale forced strategies. A safe baseline is:
+
+`docker.client.strategy=org.testcontainers.dockerclient.EnvironmentAndSystemPropertyClientProviderStrategy`
+
+Then re-open the terminal, ensure Docker Desktop is running, and rerun tests. Integration tests are annotated with `@Testcontainers(disabledWithoutDocker = true)`, so they are skipped instead of failing hard when Docker is unavailable.
+
+On Windows Docker Desktop, if needed, force the Linux engine pipe before integration tests:
+
+`$env:DOCKER_HOST = "npipe:////./pipe/dockerDesktopLinuxEngine"`
+
+**Known gaps (do not describe these as production-ready):** SSE subscriptions live only in one JVM; dispatch uses database polling rather than a message broker, the first 100 oldest unassigned orders may starve newer orders if none can find a rider, no geospatial search beyond 20 km, no payment-provider checkout/refunds, no measured 50,000-orders/day benchmark, and no distributed rate limiting or dead-letter queue. ETA currently covers rider-to-restaurant pickup only and does not include destination-route travel because customer destination routing is not modeled yet. The functional simulation does not establish a performance SLA. These require additional work before multi-instance production operation. Protect and rotate any password that appeared in earlier Git commits before publishing this repository.

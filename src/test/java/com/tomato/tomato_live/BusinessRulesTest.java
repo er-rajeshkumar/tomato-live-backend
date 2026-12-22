@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.server.ResponseStatusException;
 import com.tomato.tomato_live.dispatch.Dispatch.Handler;
 import com.tomato.tomato_live.dto.Api.*;
@@ -71,5 +72,27 @@ class BusinessRulesTest {
         when(riders.lock(5L)).thenReturn(Optional.of(rider));
         assertThrows(ResponseStatusException.class,() -> handler.accept(7L,5L,12L));
         verify(deliveries,never()).save(any());
+    }
+    @Test void duplicateDeliveryInsertBecomesConflict() {
+        Orders orders=mock(Orders.class);Offers offers=mock(Offers.class);Riders riders=mock(Riders.class);
+        Payments payments=mock(Payments.class);Deliveries deliveries=mock(Deliveries.class);
+        ActorsService actors=mock(ActorsService.class);
+        Handler handler=new Handler(orders,payments,offers,riders,mock(Restaurants.class),deliveries,actors,mock(StringRedisTemplate.class),mock(Tracking.class));
+
+        DeliveryOffer offer=new DeliveryOffer();offer.setId(22L);offer.setOrderId(9L);offer.setRiderId(5L);offer.setExpiresAt(Instant.now().plusSeconds(30));
+        Order order=new Order();order.setOrderId(9L);order.setStatus(OrderStatus.READY);
+        Payment payment=new Payment();payment.setStatus(PaymentStatus.SUCCESS);
+        Rider rider=new Rider();rider.setId(5L);rider.setStatus(RiderStatus.AVAILABLE);rider.setLastSeen(Instant.now());rider.setCapacity(2);rider.setActiveDeliveries(0);
+
+        when(actors.rider(7L)).thenReturn(5L);
+        when(offers.findById(22L)).thenReturn(Optional.of(offer));
+        when(orders.lock(9L)).thenReturn(Optional.of(order));
+        when(payments.findByOrderId(9L)).thenReturn(Optional.of(payment));
+        when(deliveries.findByOrderId(9L)).thenReturn(Optional.empty());
+        when(riders.lock(5L)).thenReturn(Optional.of(rider));
+        doThrow(new DataIntegrityViolationException("uq_deliveries_order")).when(deliveries).save(any());
+
+        ResponseStatusException ex=assertThrows(ResponseStatusException.class,() -> handler.accept(7L,5L,22L));
+        assertEquals(409,ex.getStatusCode().value());
     }
 }
