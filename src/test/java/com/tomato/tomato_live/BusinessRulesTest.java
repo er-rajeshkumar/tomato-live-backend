@@ -95,4 +95,28 @@ class BusinessRulesTest {
         ResponseStatusException ex=assertThrows(ResponseStatusException.class,() -> handler.accept(7L,5L,22L));
         assertEquals(409,ex.getStatusCode().value());
     }
+    @Test void acceptingOfferExpiresOtherPendingOffersForOrder() {
+        Orders orders=mock(Orders.class);Offers offers=mock(Offers.class);Riders riders=mock(Riders.class);
+        Payments payments=mock(Payments.class);Deliveries deliveries=mock(Deliveries.class);
+        ActorsService actors=mock(ActorsService.class);
+        Handler handler=new Handler(orders,payments,offers,riders,mock(Restaurants.class),deliveries,actors,mock(StringRedisTemplate.class),mock(Tracking.class));
+
+        DeliveryOffer winner=new DeliveryOffer();winner.setId(31L);winner.setOrderId(13L);winner.setRiderId(5L);winner.setExpiresAt(Instant.now().plusSeconds(30));
+        DeliveryOffer sibling=new DeliveryOffer();sibling.setId(32L);sibling.setOrderId(13L);sibling.setRiderId(6L);sibling.setStatus(OfferStatus.PENDING);sibling.setExpiresAt(Instant.now().plusSeconds(30));
+        Order order=new Order();order.setOrderId(13L);order.setStatus(OrderStatus.ACCEPTED);
+        Payment payment=new Payment();payment.setStatus(PaymentStatus.SUCCESS);
+        Rider rider=new Rider();rider.setId(5L);rider.setStatus(RiderStatus.AVAILABLE);rider.setLastSeen(Instant.now());rider.setCapacity(2);rider.setActiveDeliveries(0);
+
+        when(actors.rider(7L)).thenReturn(5L);
+        when(offers.findById(31L)).thenReturn(Optional.of(winner));
+        when(orders.lock(13L)).thenReturn(Optional.of(order));
+        when(payments.findByOrderId(13L)).thenReturn(Optional.of(payment));
+        when(deliveries.findByOrderId(13L)).thenReturn(Optional.empty());
+        when(riders.lock(5L)).thenReturn(Optional.of(rider));
+        when(offers.findByOrderIdOrderByCreatedAtAsc(13L)).thenReturn(List.of(winner,sibling));
+
+        assertEquals(13L,handler.accept(7L,5L,31L));
+        assertEquals(OfferStatus.ACCEPTED,winner.getStatus());
+        assertEquals(OfferStatus.EXPIRED,sibling.getStatus());
+    }
 }

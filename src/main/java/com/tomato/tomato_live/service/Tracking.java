@@ -16,11 +16,17 @@ public class Tracking {
     private final OrdersService orders;
     private final EtaEstimator eta;
     public Tracking(OrdersService orders,EtaEstimator eta) { this.orders=orders; this.eta=eta; }
+    private void removeEmitter(Long orderId,SseEmitter emitter) {
+        clients.computeIfPresent(orderId,(id,list) -> {
+            list.remove(emitter);
+            return list.isEmpty() ? null : list;
+        });
+    }
     public SseEmitter subscribe(Long user,String role,Long orderId) {
         var snapshot=orders.get(user,role,orderId);
         SseEmitter emitter=new SseEmitter(30*60*1000L);
         clients.computeIfAbsent(orderId,k -> new CopyOnWriteArrayList<>()).add(emitter);
-        Runnable remove=() -> clients.getOrDefault(orderId,new CopyOnWriteArrayList<>()).remove(emitter);
+        Runnable remove=() -> removeEmitter(orderId,emitter);
         emitter.onCompletion(remove); emitter.onError(e -> remove.run()); emitter.onTimeout(remove);
         try {
             emitter.send(SseEmitter.event().name("status").data(snapshot));
@@ -39,7 +45,7 @@ public class Tracking {
     public void publish(Long id,String type,Object payload) {
         for(SseEmitter emitter:clients.getOrDefault(id,new CopyOnWriteArrayList<>())) {
             try { emitter.send(SseEmitter.event().name(type).data(payload)); }
-            catch(Exception ex) { clients.get(id).remove(emitter); emitter.complete(); }
+            catch(Exception ex) { removeEmitter(id,emitter); emitter.complete(); }
         }
     }
 }

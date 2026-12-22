@@ -1,6 +1,7 @@
 package com.tomato.tomato_live.dispatch;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -34,6 +35,11 @@ public final class Dispatch {
         public Worker(Orders orders,Handler handler) { this.orders=orders; this.handler=handler; }
         @Scheduled(fixedDelay=2000)
         public void poll() {
+            // Advance orders immediately when their outstanding offers time out.
+            for(Long orderId:handler.expirePendingOffers()) {
+                try { handler.offerNext(orderId); }
+                catch(Exception ex) { org.slf4j.LoggerFactory.getLogger(Worker.class).warn("Dispatch retry scheduled for expired-offer order {}",orderId); }
+            }
             // A committed payment makes the order visible; worker failures leave it eligible for the next poll.
             var batch=orders.dispatchable(List.of(OrderStatus.ACCEPTED,OrderStatus.READY),PageRequest.of(0,100));
             for(Order order:batch) {
@@ -51,6 +57,15 @@ public final class Dispatch {
                 Deliveries deliveries,ActorsService actors,StringRedisTemplate redis,Tracking tracking) {
             this.orders=orders;this.payments=payments;this.offers=offers;this.riders=riders;
             this.restaurants=restaurants;this.deliveries=deliveries;this.actors=actors;this.redis=redis;this.tracking=tracking;
+        }
+        @Transactional public Set<Long> expirePendingOffers() {
+            Instant now=Instant.now();
+            Set<Long> orderIds=new HashSet<>();
+            for(DeliveryOffer offer:offers.findByStatusAndExpiresAtBefore(OfferStatus.PENDING,now)) {
+                offer.setStatus(OfferStatus.EXPIRED);
+                orderIds.add(offer.getOrderId());
+            }
+            return orderIds;
         }
         @Transactional public void offerNext(Long orderId) {
             Order order=orders.lock(orderId).orElseThrow(Core::missing);
@@ -108,6 +123,9 @@ public final class Dispatch {
                 throw Core.conflict("Already assigned");
             }
             offer.setStatus(OfferStatus.ACCEPTED);
+            for(DeliveryOffer sibling:offers.findByOrderIdOrderByCreatedAtAsc(order.getOrderId())) {
+                if(!sibling.getId().equals(offer.getId()) && sibling.getStatus()==OfferStatus.PENDING) sibling.setStatus(OfferStatus.EXPIRED);
+            }
             tracking.afterCommit(order.getOrderId(),"assignment",riderId);
             tracking.publishEtaAfterCommit(order.getOrderId());
             return delivery.getOrderId();

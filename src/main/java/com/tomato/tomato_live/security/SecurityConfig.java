@@ -38,7 +38,17 @@ public class SecurityConfig {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter(); converter.setJwtGrantedAuthoritiesConverter(claims);
         return http.csrf(csrf -> csrf.disable()).sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
-                .requestMatchers("/api/auth/**", "/api/payments/webhook", "/api/eval/actors", "/docs/**", "/v3/api-docs/**", "/actuator/health").permitAll()
+                .requestMatchers(
+                    "/api/auth/**",
+                    "/api/payments/webhook",
+                    "/api/eval/actors",
+                    "/docs",
+                    "/docs/**",
+                    "/swagger-ui/**",
+                    "/v3/api-docs/**",
+                    "/actuator/health",
+                    "/actuator/info"
+                ).permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(converter))).build();
     }
