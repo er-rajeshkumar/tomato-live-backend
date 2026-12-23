@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tomato Live Console</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <header>
+    <h1>Tomato Live Frontend Console</h1>
+    <p>Single-page operations UI for CUSTOMER, RESTAURANT, RIDER, and ADMIN workflows.</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Session</h2>
+      <div class="row">
+        <button id="btnLogout" type="button">Logout</button>
+      </div>
+      <pre id="sessionView">Not logged in.</pre>
+    </section>
+
+    <section class="card">
+      <h2>Authentication</h2>
+      <div class="grid2">
+        <form id="registerForm">
+          <h3>Register</h3>
+          <label>Email <input name="email" required type="email" /></label>
+          <label>Password <input name="password" required type="password" minlength="10" /></label>
+          <label>Role
+            <select name="role" required>
+              <option value="CUSTOMER">CUSTOMER</option>
+              <option value="RESTAURANT">RESTAURANT</option>
+              <option value="RIDER">RIDER</option>
+            </select>
+          </label>
+          <label>Restaurant Name (for RESTAURANT role) <input name="name" /></label>
+          <label>Restaurant Lat (for RESTAURANT role) <input name="lat" type="number" step="0.000001" /></label>
+          <label>Restaurant Lng (for RESTAURANT role) <input name="lng" type="number" step="0.000001" /></label>
+          <button type="submit">Register</button>
+        </form>
+
+        <form id="loginForm">
+          <h3>Login</h3>
+          <label>Email <input name="email" required type="email" /></label>
+          <label>Password <input name="password" required type="password" /></label>
+          <button type="submit">Login</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="card role-customer hidden" id="customerPanel">
+      <h2>CUSTOMER</h2>
+      <div class="card">
+        <h3>Restaurant Browser + Quick Order Builder</h3>
+        <div class="grid2">
+          <div>
+            <label>Restaurant ID <input id="browseRestaurantId" type="number" min="1" /></label>
+            <div class="row">
+              <button id="btnLoadRestaurantMenu" type="button">Load Menu</button>
+              <button id="btnQuickOrderSelected" type="button">Create Order from Selected</button>
+            </div>
+            <label>Idempotency Key (blank auto-generates)
+              <input id="quickOrderIdempotencyKey" placeholder="auto-uuid-if-blank" />
+            </label>
+          </div>
+          <div>
+            <p>How to use:</p>
+            <ol>
+              <li>Enter restaurant ID and click <b>Load Menu</b>.</li>
+              <li>Set quantities for the items you want.</li>
+              <li>Click <b>Create Order from Selected</b> (or one-click <b>Order 1</b> on a row).</li>
+            </ol>
+          </div>
+        </div>
+        <div class="cart-summary" id="cartSummary">
+          <strong>Cart Preview:</strong>
+          <span id="cartItemsCount">0</span> item(s),
+          estimated total <span id="cartEstimatedTotal">0.00</span>
+          <small>(server recalculates final total at order creation)</small>
+        </div>
+        <div id="menuBrowser" class="menu-browser"></div>
+      </div>
+
+      <div class="grid2">
+        <form id="createOrderForm">
+          <h3>Create Order</h3>
+          <label>Restaurant ID <input name="restaurantId" required type="number" min="1" /></label>
+          <label>Idempotency Key (blank auto-generates)
+            <input name="idempotencyKey" placeholder="auto-uuid-if-blank" />
+          </label>
+          <label>Items JSON
+            <textarea name="items" rows="6" required>[{"menuItemId":1,"quantity":1}]</textarea>
+          </label>
+          <button type="submit">POST /api/orders</button>
+        </form>
+
+        <div>
+          <h3>Orders</h3>
+          <div class="row">
+            <button id="btnMyOrders" type="button">GET /api/orders</button>
+          </div>
+          <label>Order ID <input id="customerOrderId" type="number" min="1" /></label>
+          <div class="row">
+            <button id="btnOrderDetails" type="button">GET /api/orders/{id}</button>
+            <button id="btnCancelOrder" type="button">Cancel (status=CANCELLED)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <form id="supportForm">
+          <h3>Support Ask</h3>
+          <label>Order ID (optional) <input name="orderId" type="number" min="1" /></label>
+          <label>Question <input name="question" required value="Where is my order?" /></label>
+          <button type="submit">POST /api/support/ask</button>
+        </form>
+
+        <div>
+          <h3>Live Tracking (SSE via fetch stream)</h3>
+          <label>Track Order ID <input id="trackOrderId" type="number" min="1" /></label>
+          <div class="row">
+            <button id="btnStartTrack" type="button">Start Tracking</button>
+            <button id="btnStopTrack" type="button">Stop Tracking</button>
+          </div>
+          <pre id="trackLog"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="card role-restaurant hidden" id="restaurantPanel">
+      <h2>RESTAURANT</h2>
+      <div class="grid2">
+        <form id="addMenuForm">
+          <h3>Add Menu Item</h3>
+          <label>Name <input name="name" required /></label>
+          <label>Price <input name="price" required type="number" step="0.01" min="0" /></label>
+          <button type="submit">POST /api/restaurants/menu</button>
+        </form>
+
+        <div>
+          <h3>Orders</h3>
+          <button id="btnIncomingOrders" type="button">GET /api/restaurants/orders</button>
+          <label>Order ID <input id="restaurantOrderId" type="number" min="1" /></label>
+          <button id="btnMarkReady" type="button">Mark READY</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card role-rider hidden" id="riderPanel">
+      <h2>RIDER</h2>
+      <div class="grid2">
+        <form id="locationForm">
+          <h3>Location Ping</h3>
+          <label>Rider ID (blank uses session actorId) <input name="riderId" type="number" min="1" /></label>
+          <label>Lat <input name="lat" required type="number" step="0.000001" /></label>
+          <label>Lng <input name="lng" required type="number" step="0.000001" /></label>
+          <button type="submit">POST /api/riders/{id}/location</button>
+        </form>
+
+        <div>
+          <h3>Offers</h3>
+          <label>Rider ID (blank uses session actorId) <input id="offersRiderId" type="number" min="1" /></label>
+          <div class="row">
+            <button id="btnGetOffers" type="button">GET /api/riders/{id}/offers</button>
+          </div>
+          <label>Offer ID <input id="acceptOfferId" type="number" min="1" /></label>
+          <button id="btnAcceptOffer" type="button">Accept Offer</button>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div>
+          <h3>Order Status</h3>
+          <label>Order ID <input id="riderOrderId" type="number" min="1" /></label>
+          <div class="row">
+            <button id="btnPickedUp" type="button">Mark PICKED_UP</button>
+            <button id="btnDelivered" type="button">Mark DELIVERED</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card role-admin hidden" id="adminPanel">
+      <h2>ADMIN</h2>
+      <button id="btnListUsers" type="button">GET /api/admin/users</button>
+    </section>
+
+    <section class="card">
+      <h2>Dev Tools</h2>
+      <div class="grid2">
+        <form id="webhookForm">
+          <h3>Payment Webhook Simulator</h3>
+          <p>Use your configured <code>WEBHOOK_SECRET</code> (dev only).</p>
+          <label>Webhook Secret <input name="secret" type="password" required /></label>
+          <label>Order ID <input name="orderId" type="number" min="1" required /></label>
+          <label>Event ID <input name="eventId" value="evt-demo-1" required /></label>
+          <label>Status
+            <select name="status">
+              <option value="SUCCESS">SUCCESS</option>
+              <option value="FAILED">FAILED</option>
+            </select>
+          </label>
+          <button type="submit">POST /api/payments/webhook</button>
+        </form>
+
+        <form id="evalForm">
+          <h3>Eval Provision</h3>
+          <p>Requires <code>EVAL_ENABLED=true</code> and <code>EVAL_TOKEN</code>.</p>
+          <label>X-Eval-Token <input name="token" type="password" /></label>
+          <label>Payload JSON
+            <textarea name="payload" rows="8">{"riders":5,"restaurants":2,"customers":5,"near":{"lat":28.6139,"lng":77.2090},"rider_capacity":2}</textarea>
+          </label>
+          <button type="submit">POST /api/eval/actors</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Output</h2>
+      <pre id="output"></pre>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

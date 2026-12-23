@@ -13,6 +13,7 @@ Java 21 / Spring Boot 3.5 modular-monolith food-delivery backend. MySQL is the s
 2. `docker compose --env-file .env up --build` starts MySQL (host port 3307), Redis (6379) and the application (8080). MySQL and Redis have health checks. If running the app on the host instead, start dependencies with `docker compose --env-file .env up -d mysql redis`, export `DB_URL`, `DB_USER`, `DB_PASSWORD`, `REDIS_HOST`, `JWT_SECRET`, `WEBHOOK_SECRET`, and run `mvnw.cmd spring-boot:run`.
 3. Flyway applies `V1`–`V3` on a new database; JPA schema validation prevents accidental schema drift. Do not use Hibernate `ddl-auto=update` in deployed environments.
 4. Swagger UI: `http://localhost:8080/docs` (`/v3/api-docs` for the raw OpenAPI document); health: `/actuator/health`.
+5. A built-in operations frontend is served at `http://localhost:8080/` (static files under `src/main/resources/static/`). It supports register/login, order creation, a restaurant-menu browser with one-click order builder, rider location/offer acceptance, SSE tracking, webhook simulation, and evaluation actor provisioning.
 
 Required env: `DB_PASSWORD`, `JWT_SECRET` (at least 32 bytes), `WEBHOOK_SECRET`. `DB_URL`, `DB_USER`, `REDIS_HOST`, `REDIS_PORT`, `RIDER_CAPACITY` are configurable. Optional `ADMIN_EMAIL`/`ADMIN_PASSWORD` bootstrap an administrator on first startup; choose a long password. `EVAL_ENABLED` defaults to `false`; evaluation additionally requires `EVAL_TOKEN` (32+ characters), sent in `X-Eval-Token`.
 

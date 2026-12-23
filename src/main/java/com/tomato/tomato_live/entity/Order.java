@@ -17,30 +17,29 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 @Entity
-@Table(name = "orders", uniqueConstraints = @UniqueConstraint(columnNames = {"customer_id", "idempotency_key"}))
+@Table(name = "orders", uniqueConstraints = @UniqueConstraint(columnNames = { "customer_id", "idempotency_key" }))
 public class Order {
 	public Order() {
 	}
-	
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	@Column(name = "order_id")
 	private Long orderId;
-	
+
 	@Column(name = "customer_id", nullable = false)
 	private Long customerId;
-	
+
 	@Column(name = "restaurant_id", nullable = false)
 	private Long restaurantId;
-	
-	
+
 	@Enumerated(EnumType.STRING)
 	@Column(name = "status", nullable = false)
 	private OrderStatus status;
-	
+
 	@Column(name = "total_amount", nullable = false, precision = 12, scale = 2)
 	private BigDecimal totalAmount;
-	
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private LocalDateTime createdAt = LocalDateTime.now(ZoneOffset.UTC);
 	@Column(name = "idempotency_key", nullable = false, length = 128)

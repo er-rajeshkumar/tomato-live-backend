@@ -1,0 +1,108 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: Arial, Helvetica, sans-serif;
+  background: #f5f7fb;
+  color: #1b2533;
+}
+header {
+  padding: 18px 24px;
+  background: #13293d;
+  color: #fff;
+}
+header h1 { margin: 0 0 6px; font-size: 24px; }
+header p { margin: 0; opacity: 0.9; }
+main { padding: 16px; max-width: 1280px; margin: 0 auto; }
+.card {
+  background: #fff;
+  border: 1px solid #dfe5ef;
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+h2, h3 { margin-top: 0; }
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+}
+label {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: #2a3748;
+}
+input, select, textarea, button {
+  width: 100%;
+  margin-top: 4px;
+  border: 1px solid #c6d0df;
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 14px;
+}
+button {
+  background: #145da0;
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+button:hover { background: #0f4e87; }
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #0d1724;
+  color: #d7e2f0;
+  padding: 10px;
+  border-radius: 8px;
+  min-height: 80px;
+  margin: 0;
+}
+.hidden { display: none; }
+
+.menu-browser {
+  border: 1px solid #dfe5ef;
+  border-radius: 8px;
+  padding: 10px;
+  background: #f9fbff;
+}
+
+.menu-item-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1fr;
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed #d2dced;
+}
+
+.menu-item-row:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.menu-item-name {
+  font-weight: 700;
+}
+
+.cart-summary {
+  margin: 10px 0;
+  padding: 8px;
+  border: 1px solid #d2dced;
+  border-radius: 6px;
+  background: #eef5ff;
+}
+
+.cart-summary small {
+  display: block;
+  margin-top: 4px;
+  color: #4a5a70;
+}
