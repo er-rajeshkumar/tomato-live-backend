@@ -37,6 +37,18 @@ public final class Api {
 	public record MenuCreate(@NotBlank String name, @NotNull @DecimalMin("0.00") BigDecimal price) {
 	}
 
+	public record MenuUpdate(@NotBlank String name, @NotNull @DecimalMin("0.00") BigDecimal price) {
+	}
+
+	public record MenuView(Long id, Long restaurantId, String name, BigDecimal price, boolean active) {
+	}
+
+	public record RestaurantView(Long id, String name, Double lat, Double lng) {
+	}
+
+	public record RestaurantDetail(Long id, String name, Double lat, Double lng, List<MenuView> menu) {
+	}
+
 	public record Line(@NotNull @Positive Long menuItemId, @Positive int quantity) {
 	}
 

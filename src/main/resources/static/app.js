@@ -4,16 +4,52 @@ const state = {
   actorId: localStorage.getItem("tl_actorId") || "",
   trackAbort: null,
   browsedRestaurantId: null,
-  browsedMenu: []
+  browsedMenu: [],
+  restaurants: [],
+  health: "unknown"
 };
 
 const output = document.getElementById("output");
 const trackLog = document.getElementById("trackLog");
 const sessionView = document.getElementById("sessionView");
+const activityFeed = document.getElementById("activityFeed");
+const toastEl = document.getElementById("toast");
+let toastTimer = null;
+
+function setText(id, value) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = value;
+}
 
 function log(data) {
   const text = typeof data === "string" ? data : JSON.stringify(data, null, 2);
   output.textContent = text;
+  const short = text.length > 150 ? text.slice(0, 147) + "..." : text;
+  addActivity(short, text.startsWith("Error") || text.includes("HTTP ") ? "err" : "ok");
+}
+
+function addActivity(message, kind = "ok") {
+  if (!activityFeed) return;
+  const time = new Date().toLocaleTimeString();
+  const row = document.createElement("div");
+  row.className = "activity-item";
+  row.innerHTML = `<span class="activity-time">${time}</span><span>${message}</span>`;
+  activityFeed.prepend(row);
+  while (activityFeed.children.length > 12) {
+    activityFeed.removeChild(activityFeed.lastChild);
+  }
+  showToast(message, kind);
+}
+
+function showToast(message, kind = "ok") {
+  if (!toastEl) return;
+  toastEl.textContent = message;
+  toastEl.classList.remove("hidden", "ok", "err");
+  toastEl.classList.add(kind === "err" ? "err" : "ok");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.add("hidden");
+  }, 3000);
 }
 
 function appendTrack(line) {
@@ -41,6 +77,8 @@ function refreshSessionUi() {
     ? { role: state.role, actorId: state.actorId, tokenPreview: state.token.slice(0, 24) + "..." }
     : { loggedIn: false };
   sessionView.textContent = JSON.stringify(user, null, 2);
+  setText("statusAuth", state.token ? "Logged in" : "Logged out");
+  setText("statusRole", state.role || "-");
 
   const allPanels = ["customerPanel", "restaurantPanel", "riderPanel", "adminPanel"];
   allPanels.forEach((id) => document.getElementById(id).classList.add("hidden"));
@@ -49,6 +87,8 @@ function refreshSessionUi() {
   if (state.role === "RESTAURANT") document.getElementById("restaurantPanel").classList.remove("hidden");
   if (state.role === "RIDER") document.getElementById("riderPanel").classList.remove("hidden");
   if (state.role === "ADMIN") document.getElementById("adminPanel").classList.remove("hidden");
+  renderDashboardStats();
+  if (state.token) addActivity("Session active for role " + (state.role || "unknown"), "ok");
 }
 
 async function api(path, options = {}) {
@@ -146,6 +186,76 @@ function renderMenuBrowser() {
   updateCartPreview();
 }
 
+function renderDashboardStats() {
+  const root = document.getElementById("dashboardStats");
+  if (!root) return;
+  const stats = [
+    { label: "API Health", value: state.health },
+    { label: "Restaurants Loaded", value: String(state.restaurants.length) },
+    { label: "Menu Items Loaded", value: String(state.browsedMenu.length) },
+    { label: "Session Role", value: state.role || "guest" }
+  ];
+  root.innerHTML = stats.map((s) => `<div class="stat-box"><span>${s.label}</span><strong>${s.value}</strong></div>`).join("");
+}
+
+function renderRestaurantsCatalog() {
+  const root = document.getElementById("restaurantsCatalog");
+  if (!root) return;
+  if (!state.restaurants.length) {
+    root.innerHTML = "<p>No restaurants loaded yet. Click <b>Load Restaurants</b>.</p>";
+    renderDashboardStats();
+    return;
+  }
+  root.innerHTML = state.restaurants.map((r) => {
+    return `
+      <article class="restaurant-card">
+        <h4>${r.name || "Restaurant"}</h4>
+        <div class="restaurant-meta">ID: ${r.id} | Lat: ${Number(r.lat || 0).toFixed(4)} | Lng: ${Number(r.lng || 0).toFixed(4)}</div>
+        <button type="button" data-pick-restaurant-id="${r.id}">Use For Order Builder</button>
+      </article>
+    `;
+  }).join("");
+  renderDashboardStats();
+}
+
+async function checkHealth() {
+  try {
+    const res = await fetch("/actuator/health", { method: "GET" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    state.health = String(data.status || "UP");
+    setText("statusHealth", state.health);
+    renderDashboardStats();
+    addActivity("API health is " + state.health, "ok");
+    return data;
+  } catch (err) {
+    state.health = "DOWN";
+    setText("statusHealth", "DOWN");
+    renderDashboardStats();
+    addActivity("API health check failed", "err");
+    throw err;
+  }
+}
+
+async function loadRestaurantsCatalog() {
+  const list = await api("/api/restaurants?page=0&size=12");
+  state.restaurants = Array.isArray(list) ? list : [];
+  renderRestaurantsCatalog();
+  addActivity("Loaded " + state.restaurants.length + " restaurant(s)", "ok");
+  return state.restaurants;
+}
+
+async function loadRestaurantMenu(restaurantId) {
+  if (!Number.isFinite(restaurantId) || restaurantId < 1) throw new Error("Enter a valid Restaurant ID");
+  const menu = await api("/api/restaurants/" + restaurantId + "/menu");
+  state.browsedRestaurantId = restaurantId;
+  state.browsedMenu = Array.isArray(menu) ? menu : [];
+  renderMenuBrowser();
+  renderDashboardStats();
+  addActivity("Loaded menu for restaurant " + restaurantId + " (" + state.browsedMenu.length + " items)", "ok");
+  log({ restaurantId, menuCount: state.browsedMenu.length, menu: state.browsedMenu });
+}
+
 function collectSelectedItems() {
   const items = [];
   for (const menuItem of state.browsedMenu) {
@@ -166,6 +276,7 @@ async function submitOrder(restaurantId, items, customKey) {
     headers: { "Idempotency-Key": key },
     body: { restaurantId, items }
   });
+  addActivity("Order request submitted (key: " + key + ")", "ok");
   log({ idempotencyKey: key, order: res });
 }
 
@@ -249,6 +360,7 @@ document.getElementById("registerForm").addEventListener("submit", async (e) => 
     };
     const res = await api("/api/auth/register", { method: "POST", body });
     saveSession(res.token, res.role, res.actorId);
+    addActivity("Registered and logged in as " + res.role, "ok");
     log(res);
   } catch (err) { log(String(err)); }
 });
@@ -262,13 +374,44 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
       body: { email: String(f.get("email")).trim(), password: String(f.get("password")) }
     });
     saveSession(res.token, res.role, res.actorId);
+    addActivity("Logged in as " + res.role, "ok");
     log(res);
   } catch (err) { log(String(err)); }
 });
 
 document.getElementById("btnLogout").addEventListener("click", () => {
   clearSession();
+  addActivity("Logged out", "ok");
   log("Logged out");
+});
+
+document.getElementById("btnCheckHealth").addEventListener("click", async () => {
+  try { log(await checkHealth()); } catch (err) { log(String(err)); }
+});
+
+document.getElementById("btnLoadRestaurants").addEventListener("click", async () => {
+  try { log(await loadRestaurantsCatalog()); } catch (err) { log(String(err)); }
+});
+
+document.getElementById("btnRefreshDashboard").addEventListener("click", async () => {
+  try {
+    await checkHealth();
+    await loadRestaurantsCatalog();
+    log("Dashboard refreshed");
+  } catch (err) { log(String(err)); }
+});
+
+document.getElementById("restaurantsCatalog").addEventListener("click", async (e) => {
+  try {
+    const target = e.target;
+    if (!(target instanceof HTMLElement)) return;
+    const picked = target.getAttribute("data-pick-restaurant-id");
+    if (!picked) return;
+    const id = Number(picked);
+    document.getElementById("browseRestaurantId").value = String(id);
+    if (state.role === "CUSTOMER") await loadRestaurantMenu(id);
+    else log({ selectedRestaurantId: id, message: "Login as CUSTOMER to load menu instantly." });
+  } catch (err) { log(String(err)); }
 });
 
 // Customer
@@ -286,12 +429,7 @@ document.getElementById("createOrderForm").addEventListener("submit", async (e) 
 document.getElementById("btnLoadRestaurantMenu").addEventListener("click", async () => {
   try {
     const restaurantId = Number(document.getElementById("browseRestaurantId").value);
-    if (!Number.isFinite(restaurantId) || restaurantId < 1) throw new Error("Enter a valid Restaurant ID");
-    const menu = await api("/api/restaurants/" + restaurantId + "/menu");
-    state.browsedRestaurantId = restaurantId;
-    state.browsedMenu = Array.isArray(menu) ? menu : [];
-    renderMenuBrowser();
-    log({ restaurantId, menuCount: state.browsedMenu.length, menu: state.browsedMenu });
+    await loadRestaurantMenu(restaurantId);
   } catch (err) { log(String(err)); }
 });
 
@@ -365,6 +503,7 @@ document.getElementById("btnStopTrack").addEventListener("click", () => {
     state.trackAbort.abort();
     state.trackAbort = null;
     appendTrack("Tracking stopped");
+    addActivity("Tracking stopped", "ok");
   }
 });
 
@@ -476,4 +615,8 @@ document.getElementById("evalForm").addEventListener("submit", async (e) => {
 
 refreshSessionUi();
 renderMenuBrowser();
+renderRestaurantsCatalog();
+checkHealth().catch((err) => log("Health check failed: " + err));
+loadRestaurantsCatalog().catch((err) => log("Restaurant load failed: " + err));
+addActivity("Frontend loaded. Use Quick Start to verify services.", "ok");
 log("Frontend ready. Register or login to start.");

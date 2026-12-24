@@ -18,8 +18,12 @@ import com.tomato.tomato_live.dto.Api.CreateOrder;
 import com.tomato.tomato_live.dto.Api.Line;
 import com.tomato.tomato_live.dto.Api.Login;
 import com.tomato.tomato_live.dto.Api.MenuCreate;
+import com.tomato.tomato_live.dto.Api.MenuUpdate;
+import com.tomato.tomato_live.dto.Api.MenuView;
 import com.tomato.tomato_live.dto.Api.OrderView;
 import com.tomato.tomato_live.dto.Api.Register;
+import com.tomato.tomato_live.dto.Api.RestaurantDetail;
+import com.tomato.tomato_live.dto.Api.RestaurantView;
 import com.tomato.tomato_live.dto.Api.Token;
 import com.tomato.tomato_live.entity.Domain.Customer;
 import com.tomato.tomato_live.entity.Domain.Delivery;
@@ -154,16 +158,59 @@ public final class Core {
 		}
 
 		@Transactional
-		public MenuItem addMenu(Long userId, MenuCreate request) {
+		public MenuView addMenu(Long userId, MenuCreate request) {
 			MenuItem item = new MenuItem();
 			item.setRestaurantId(restaurant(userId));
 			item.setName(request.name());
 			item.setPrice(request.price().setScale(2, java.math.RoundingMode.HALF_UP));
-			return menu.save(item);
+			return toMenuView(menu.save(item));
 		}
 
-		public List<MenuItem> menu(Long restaurantId) {
-			return menu.findByRestaurantIdAndActiveTrue(restaurantId);
+		@Transactional
+		public MenuView updateMenu(Long userId, Long itemId, MenuUpdate request) {
+			MenuItem item = ownedMenuItem(userId, itemId);
+			item.setName(request.name());
+			item.setPrice(request.price().setScale(2, java.math.RoundingMode.HALF_UP));
+			return toMenuView(menu.save(item));
+		}
+
+		@Transactional
+		public MenuView deactivateMenu(Long userId, Long itemId) {
+			MenuItem item = ownedMenuItem(userId, itemId);
+			item.setActive(false);
+			return toMenuView(menu.save(item));
+		}
+
+		public List<MenuView> menu(Long restaurantId) {
+			if (!restaurants.existsById(restaurantId))
+				throw missing();
+			return menu.findByRestaurantIdAndActiveTrue(restaurantId).stream().map(this::toMenuView).toList();
+		}
+
+		public List<RestaurantView> restaurants(int page, int size) {
+			int boundedPage = Math.max(0, page);
+			int boundedSize = Math.min(100, Math.max(1, size));
+			return restaurants.findAll(PageRequest.of(boundedPage, boundedSize)).stream()
+					.map(r -> new RestaurantView(r.getId(), r.getName(), r.getLat(), r.getLng())).toList();
+		}
+
+		public RestaurantDetail restaurantDetail(Long id) {
+			Restaurant restaurant = restaurants.findById(id).orElseThrow(Core::missing);
+			List<MenuView> activeMenu = menu.findByRestaurantIdAndActiveTrue(id).stream().map(this::toMenuView).toList();
+			return new RestaurantDetail(restaurant.getId(), restaurant.getName(), restaurant.getLat(), restaurant.getLng(),
+					activeMenu);
+		}
+
+		private MenuView toMenuView(MenuItem item) {
+			return new MenuView(item.getId(), item.getRestaurantId(), item.getName(), item.getPrice(), item.isActive());
+		}
+
+		private MenuItem ownedMenuItem(Long userId, Long itemId) {
+			Long restaurantId = restaurant(userId);
+			MenuItem item = menu.findById(itemId).orElseThrow(Core::missing);
+			if (!restaurantId.equals(item.getRestaurantId()))
+				throw forbidden();
+			return item;
 		}
 	}
 

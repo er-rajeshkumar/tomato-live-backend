@@ -3,17 +3,84 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Tomato Live Console</title>
+  <title>Tomato Live</title>
   <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
   <header>
-    <h1>Tomato Live Frontend Console</h1>
-    <p>Single-page operations UI for CUSTOMER, RESTAURANT, RIDER, and ADMIN workflows.</p>
+    <div class="header-wrap">
+      <div>
+        <h1>Tomato Live Control Center</h1>
+        <p>End-to-end food delivery demo with secure auth, orders, dispatch, tracking, and webhook tools.</p>
+      </div>
+      <div class="status-grid">
+        <div class="status-card">
+          <span>API Health</span>
+          <strong id="statusHealth">Unknown</strong>
+        </div>
+        <div class="status-card">
+          <span>Session</span>
+          <strong id="statusAuth">Logged out</strong>
+        </div>
+        <div class="status-card">
+          <span>Role</span>
+          <strong id="statusRole">-</strong>
+        </div>
+      </div>
+    </div>
   </header>
 
+  <nav class="quick-nav" aria-label="Primary">
+    <a href="#quickStart">Quick Start</a>
+    <a href="#discovery">Restaurants</a>
+    <a href="#session">Session</a>
+    <a href="#auth">Auth</a>
+    <a href="#customerPanel">Customer</a>
+    <a href="#restaurantPanel">Restaurant</a>
+    <a href="#riderPanel">Rider</a>
+    <a href="#adminPanel">Admin</a>
+    <a href="#devTools">Dev Tools</a>
+    <a href="#outputPanel">Output</a>
+  </nav>
+
   <main>
-    <section class="card">
+    <section class="card" id="quickStart">
+      <h2>Quick Start</h2>
+      <div class="row">
+        <button id="btnCheckHealth" type="button">Check API Health</button>
+        <button id="btnLoadRestaurants" type="button">Load Restaurants</button>
+        <button id="btnRefreshDashboard" type="button">Refresh Overview</button>
+        <a class="btn-link" href="/docs" target="_blank" rel="noopener noreferrer">Open API Docs</a>
+      </div>
+      <p class="muted">Important endpoints: <code>/docs</code>, <code>/actuator/health</code>, <code>/api/restaurants</code>.</p>
+      <div id="dashboardStats" class="stats-strip"></div>
+    </section>
+
+    <section class="card checklist">
+      <h2>What To Verify First</h2>
+      <div class="grid2">
+        <div>
+          <p class="muted">1) Health must be <b>UP</b>.</p>
+          <p class="muted">2) Register/login should return token + role.</p>
+          <p class="muted">3) Restaurant list should load publicly.</p>
+          <p class="muted">4) Customer should place order with idempotency key.</p>
+        </div>
+        <div>
+          <p class="muted">5) Restaurant should mark order <code>READY</code>.</p>
+          <p class="muted">6) Rider should accept offer and update location.</p>
+          <p class="muted">7) Tracking stream should print events.</p>
+          <p class="muted">8) Dev webhook should update payment state safely.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="discovery">
+      <h2>Restaurant Discovery</h2>
+      <p class="muted">Browse restaurants publicly, then pick one to auto-fill the customer order builder.</p>
+      <div id="restaurantsCatalog" class="catalog"></div>
+    </section>
+
+    <section class="card" id="session">
       <h2>Session</h2>
       <div class="row">
         <button id="btnLogout" type="button">Logout</button>
@@ -21,7 +88,7 @@
       <pre id="sessionView">Not logged in.</pre>
     </section>
 
-    <section class="card">
+    <section class="card" id="auth">
       <h2>Authentication</h2>
       <div class="grid2">
         <form id="registerForm">
@@ -51,7 +118,7 @@
     </section>
 
     <section class="card role-customer hidden" id="customerPanel">
-      <h2>CUSTOMER</h2>
+      <h2>CUSTOMER Workspace</h2>
       <div class="card">
         <h3>Restaurant Browser + Quick Order Builder</h3>
         <div class="grid2">
@@ -130,7 +197,7 @@
     </section>
 
     <section class="card role-restaurant hidden" id="restaurantPanel">
-      <h2>RESTAURANT</h2>
+      <h2>RESTAURANT Workspace</h2>
       <div class="grid2">
         <form id="addMenuForm">
           <h3>Add Menu Item</h3>
@@ -149,7 +216,7 @@
     </section>
 
     <section class="card role-rider hidden" id="riderPanel">
-      <h2>RIDER</h2>
+      <h2>RIDER Workspace</h2>
       <div class="grid2">
         <form id="locationForm">
           <h3>Location Ping</h3>
@@ -183,11 +250,11 @@
     </section>
 
     <section class="card role-admin hidden" id="adminPanel">
-      <h2>ADMIN</h2>
+      <h2>ADMIN Workspace</h2>
       <button id="btnListUsers" type="button">GET /api/admin/users</button>
     </section>
 
-    <section class="card">
+    <section class="card" id="devTools">
       <h2>Dev Tools</h2>
       <div class="grid2">
         <form id="webhookForm">
@@ -217,10 +284,18 @@
       </div>
     </section>
 
+    <section class="card" id="outputPanel">
+      <h2>Live Activity</h2>
+      <p class="muted">Latest UI operations are shown here for quick debugging.</p>
+      <div id="activityFeed" class="activity-feed"></div>
+    </section>
+
     <section class="card">
       <h2>Output</h2>
       <pre id="output"></pre>
     </section>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </main>
 
   <script src="/app.js"></script>

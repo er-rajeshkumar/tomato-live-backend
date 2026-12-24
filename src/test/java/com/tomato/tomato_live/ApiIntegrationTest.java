@@ -3,8 +3,10 @@ package com.tomato.tomato_live;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -106,6 +108,68 @@ class ApiIntegrationTest {
 		String email = "e" + java.util.UUID.randomUUID() + "@example.org";
 		return postJson("/api/auth/register", json.writeValueAsString(java.util.Map.of("role", role, "email", email,
 				"password", "test-password-123", "name", name, "lat", 28.6139, "lng", 77.2090)), null);
+	}
+
+	@Test
+	void publicRestaurantBrowseEndpointsReturnExpectedData() throws Exception {
+		JsonNode restaurantA = register("RESTAURANT", "Kitchen A");
+		JsonNode restaurantB = register("RESTAURANT", "Kitchen B");
+		String restaurantToken = restaurantA.get("token").asText();
+		long restaurantId = restaurantA.get("actorId").asLong();
+
+		mvc.perform(post("/api/restaurants/menu").header("Authorization", "Bearer " + restaurantToken)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Paneer Bowl\",\"price\":9.75}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.id").isNumber())
+				.andExpect(jsonPath("$.restaurantId").value(restaurantId)).andExpect(jsonPath("$.active").value(true));
+
+		JsonNode listed = json.readTree(mvc.perform(get("/api/restaurants")).andExpect(status().isOk()).andReturn()
+				.getResponse().getContentAsString());
+		java.util.Set<Long> ids = new java.util.HashSet<>();
+		listed.forEach(node -> ids.add(node.get("id").asLong()));
+		assertTrue(ids.contains(restaurantA.get("actorId").asLong()));
+		assertTrue(ids.contains(restaurantB.get("actorId").asLong()));
+
+		mvc.perform(get("/api/restaurants/" + restaurantId)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value(restaurantId)).andExpect(jsonPath("$.name").value("Kitchen A"))
+				.andExpect(jsonPath("$.menu[0].name").value("Paneer Bowl"));
+
+		mvc.perform(get("/api/restaurants/" + restaurantId + "/menu")).andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].restaurantId").value(restaurantId))
+				.andExpect(jsonPath("$[0].price").value(9.75));
+
+		mvc.perform(get("/api/restaurants/999999/menu")).andExpect(status().isNotFound());
+		mvc.perform(get("/api/restaurants/orders")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void restaurantCanUpdateAndDeactivateOwnMenuOnly() throws Exception {
+		JsonNode restaurantA = register("RESTAURANT", "Kitchen A");
+		JsonNode restaurantB = register("RESTAURANT", "Kitchen B");
+		String tokenA = restaurantA.get("token").asText();
+		String tokenB = restaurantB.get("token").asText();
+		long restaurantAId = restaurantA.get("actorId").asLong();
+
+		long menuId = json.readTree(mvc.perform(post("/api/restaurants/menu").header("Authorization", "Bearer " + tokenA)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Wrap\",\"price\":8.00}"))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+
+		mvc.perform(put("/api/restaurants/menu/" + menuId).header("Authorization", "Bearer " + tokenA)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Wrap XL\",\"price\":9.25}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Wrap XL"))
+				.andExpect(jsonPath("$.price").value(9.25)).andExpect(jsonPath("$.active").value(true));
+
+		mvc.perform(put("/api/restaurants/menu/" + menuId).header("Authorization", "Bearer " + tokenB)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Hack\",\"price\":1.00}"))
+				.andExpect(status().isForbidden());
+
+		mvc.perform(post("/api/restaurants/menu/" + menuId + "/deactivate").header("Authorization", "Bearer " + tokenB))
+				.andExpect(status().isForbidden());
+
+		mvc.perform(post("/api/restaurants/menu/" + menuId + "/deactivate").header("Authorization", "Bearer " + tokenA))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
+
+		mvc.perform(get("/api/restaurants/" + restaurantAId + "/menu")).andExpect(status().isOk())
+				.andExpect(jsonPath("$").isArray()).andExpect(jsonPath("$.length()").value(0));
 	}
 
 	@Test
@@ -241,7 +305,7 @@ class ApiIntegrationTest {
 		long restaurantUser = Long.parseLong(decoder.decode(restaurant.token()).getSubject());
 		long customerUser = Long.parseLong(decoder.decode(customer.token()).getSubject());
 		long menuItem = actors.addMenu(restaurantUser, new MenuCreate("Meal", new java.math.BigDecimal("10.00")))
-				.getId();
+				.id();
 		var users = new java.util.HashMap<Long, Long>();
 		for (int i = 0; i < 100; i++) {
 			Token rider = actors.register(new Register("rider-" + i + "-" + suffix + "@test.invalid",

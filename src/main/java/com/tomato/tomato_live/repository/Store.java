@@ -45,6 +45,8 @@ public final class Store {
 
 	public interface Menu extends JpaRepository<MenuItem, Long> {
 		List<MenuItem> findByRestaurantIdAndActiveTrue(Long restaurantId);
+
+		Optional<MenuItem> findByIdAndRestaurantId(Long id, Long restaurantId);
 	}
 
 	public interface Riders extends JpaRepository<Rider, Long> {

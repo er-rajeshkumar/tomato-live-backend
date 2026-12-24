@@ -10,6 +10,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -66,6 +67,9 @@ public class SecurityConfig {
 		return http.csrf(csrf -> csrf.disable())
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(a -> a
+						.requestMatchers("/api/restaurants/orders").authenticated()
+						.requestMatchers(HttpMethod.GET, "/api/restaurants/**")
+						.permitAll()
 						.requestMatchers("/", "/index.html", "/app.js", "/app.css", "/favicon.ico", "/api/auth/**",
 								"/api/payments/webhook", "/api/eval/actors", "/docs", "/docs/**", "/swagger-ui/**",
 								"/v3/api-docs/**", "/actuator/health", "/actuator/info")

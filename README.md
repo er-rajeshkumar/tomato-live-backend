@@ -6,6 +6,8 @@ Java 21 / Spring Boot 3.5 modular-monolith food-delivery backend. MySQL is the s
 
 - JDK 21, Maven wrapper, MySQL 8+, Redis 7+; Docker/Compose optional for local services.
 - Set `JAVA_HOME` to a JDK, not a JRE. Windows: `mvnw.cmd clean test`; Unix: `./mvnw clean test`.
+- Optional preflight check (Windows PowerShell): `./scripts/check-env.ps1`.
+- Maven now enforces Java 21+ early with a clear error if an older runtime is used.
 
 ## Configuration and launch
 
@@ -32,6 +34,8 @@ Evaluation `POST /api/eval/actors` is disabled unless `EVAL_ENABLED=true` **and*
 ## Tests and deployment
 
 `mvnw.cmd clean test` runs JUnit/Mockito unit tests and MySQL/Redis Testcontainers integration tests when a Docker daemon is available. Tests include raw-signature validation, order calculation, state guards, expiry, capacity, replay, JWT API access, SSE subscription and simultaneous acceptance. To run the **opt-in functional simulation**, set `RUN_SIMULATION=true` and run `mvnw.cmd -Dtest=ApiIntegrationTest#simulateTwoHundredOrdersAndOneHundredRiders test` (requires Docker). The simulation creates 200 orders/100 riders, but is not a throughput benchmark. `mvnw.cmd clean package` produces the jar. Container deployment uses a non-root JRE runtime; provide real environment secrets through your platform secret store rather than image layers.
+
+CI (`.github/workflows/ci.yml`) runs the unit-test profile on Temurin JDK 21 for each push and pull request.
 
 For repeatable local runs, two test profiles are available:
 
