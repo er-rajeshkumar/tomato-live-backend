@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.tomato.tomato_live.entity.Domain.Role;
 import com.tomato.tomato_live.enums.OrderStatus;
@@ -62,12 +63,21 @@ public final class Api {
 			@NotNull @DecimalMin("-180") @DecimalMax("180") Double lng) {
 	}
 
-	public record OrderView(Long orderId, OrderStatus status, BigDecimal totalAmount, Long restaurantId, Long riderId,
-			Instant createdAt) {
+	public record OrderView(@JsonProperty("id") Long orderId, OrderStatus status, @JsonProperty("total") BigDecimal totalAmount,
+			Long restaurantId, Long riderId, Instant createdAt) {
+		@JsonProperty("orderId")
+		public Long legacyOrderId() {
+			return orderId;
+		}
+
+		@JsonProperty("totalAmount")
+		public BigDecimal legacyTotalAmount() {
+			return totalAmount;
+		}
 	}
 
 	public record OfferView(@JsonProperty("offer_id") Long offerId, @JsonProperty("order_id") Long orderId,
-			Instant expiresAt) {
+			@JsonIgnore Instant expiresAt) {
 	}
 
 	public record OffersView(List<OfferView> offers) {
@@ -91,14 +101,20 @@ public final class Api {
 			@JsonProperty("rider_capacity") @Min(1) @Max(10) int riderCapacity) {
 	}
 
-	public record Actor(Long id, String token, int riderCapacity) {
+	public record RiderActor(Long id, String token, int capacity) {
 	}
 
-	public record Actors(List<Actor> riders, List<Actor> restaurants, List<Actor> customers) {
+	public record BasicActor(Long id, String token) {
 	}
 
-	public record Webhook(@JsonProperty("event_id") @NotBlank String eventId,
-			@JsonProperty("order_id") @NotNull Long orderId, @NotBlank String status) {
+	public record Actors(List<RiderActor> riders, List<BasicActor> restaurants, List<BasicActor> customers) {
+	}
+
+	public record WebhookData(@JsonProperty("order_id") @NotNull @Positive Long orderId,
+			@NotNull @DecimalMin(value = "0.00", inclusive = true) BigDecimal amount) {
+	}
+
+	public record Webhook(@NotBlank String id, @NotBlank String type, @NotNull @Valid WebhookData data) {
 	}
 
 	public record Error(String code, String message, Instant timestamp) {

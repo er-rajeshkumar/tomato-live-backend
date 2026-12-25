@@ -80,37 +80,44 @@ public class PaymentWorkflow {
 		} catch (Exception e) {
 			throw Core.bad("Invalid webhook JSON");
 		}
-		if (event == null || event.eventId() == null || event.eventId().isBlank() || event.eventId().length() > 128
-				|| event.orderId() == null || event.orderId() < 1
-				|| !("SUCCESS".equals(event.status()) || "FAILED".equals(event.status())))
+		if (event == null || event.id() == null || event.id().isBlank() || event.id().length() > 128
+				|| event.type() == null || event.type().isBlank() || event.data() == null || event.data().orderId() == null
+				|| event.data().orderId() < 1 || event.data().amount() == null)
 			throw Core.bad("Invalid payment event");
-		apply(event);
+		PaymentStatus eventStatus = switch (event.type()) {
+		case "payment.succeeded" -> PaymentStatus.SUCCESS;
+		case "payment.failed" -> PaymentStatus.FAILED;
+		default -> throw Core.bad("Unsupported payment event type");
+		};
+		apply(event, eventStatus);
 	}
 
-	private void apply(Webhook event) {
-		Order order = orders.lock(event.orderId()).orElseThrow(Core::missing);
-		var existing = events.findById(event.eventId());
+	private void apply(Webhook event, PaymentStatus eventStatus) {
+		Order order = orders.lock(event.data().orderId()).orElseThrow(Core::missing);
+		if (eventStatus == PaymentStatus.SUCCESS && event.data().amount().compareTo(order.getTotalAmount()) != 0)
+			throw Core.conflict("Payment amount mismatch");
+		var existing = events.findById(event.id());
 		if (existing.isPresent()) {
-			if (!existing.get().getOrderId().equals(event.orderId())
-					|| !existing.get().getStatus().name().equals(event.status()))
+			if (!existing.get().getOrderId().equals(event.data().orderId())
+					|| existing.get().getStatus() != eventStatus)
 				throw Core.conflict("Payment event ID reused with different contents");
 			return;
 		}
 		Payment payment = payments.findByOrderId(order.getOrderId()).orElseThrow(Core::missing);
 		if (payment.getStatus() == PaymentStatus.PENDING) {
-			if (event.status().equals("SUCCESS")) {
+			if (eventStatus == PaymentStatus.SUCCESS) {
 				if (order.getStatus() != OrderStatus.PLACED)
 					throw Core.conflict("Cancelled or ineligible order");
 				payment.setStatus(PaymentStatus.SUCCESS);
 				lifecycle.paymentAccepted(order);
 			} else
 				payment.setStatus(PaymentStatus.FAILED);
-		} else if (!payment.getStatus().name().equals(event.status()))
+		} else if (payment.getStatus() != eventStatus)
 			throw Core.conflict("Conflicting payment result");
 		PaymentEvent saved = new PaymentEvent();
-		saved.setEventId(event.eventId());
+		saved.setEventId(event.id());
 		saved.setOrderId(order.getOrderId());
-		saved.setStatus(PaymentStatus.valueOf(event.status()));
+		saved.setStatus(eventStatus);
 		events.save(saved);
 	}
 }

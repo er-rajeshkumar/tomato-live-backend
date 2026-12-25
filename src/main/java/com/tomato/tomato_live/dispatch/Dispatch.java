@@ -65,9 +65,9 @@ public final class Dispatch {
 							.warn("Dispatch retry scheduled for expired-offer order {}", orderId);
 				}
 			}
-			// A committed payment makes the order visible; worker failures leave it
+			// Only READY orders can enter rider dispatch; worker failures leave orders
 			// eligible for the next poll.
-			var batch = orders.dispatchable(List.of(OrderStatus.ACCEPTED, OrderStatus.READY), PageRequest.of(0, 100));
+			var batch = orders.dispatchable(List.of(OrderStatus.READY), PageRequest.of(0, 100));
 			for (Order order : batch) {
 				try {
 					handler.offerNext(order.getOrderId());
@@ -118,7 +118,7 @@ public final class Dispatch {
 		@Transactional
 		public void offerNext(Long orderId) {
 			Order order = orders.lock(orderId).orElseThrow(Core::missing);
-			if (order.getStatus() != OrderStatus.ACCEPTED && order.getStatus() != OrderStatus.READY)
+			if (order.getStatus() != OrderStatus.READY)
 				return;
 			if (payments.findByOrderId(orderId).map(p -> p.getStatus() != PaymentStatus.SUCCESS).orElse(true))
 				return;
@@ -179,7 +179,7 @@ public final class Dispatch {
 			DeliveryOffer offer = offers.findById(offerId).orElseThrow(Core::missing);
 			if (offer.getStatus() != OfferStatus.PENDING || !offer.getExpiresAt().isAfter(Instant.now()))
 				throw Core.conflict("Offer expired or unavailable");
-			if (order.getStatus() != OrderStatus.ACCEPTED && order.getStatus() != OrderStatus.READY)
+			if (order.getStatus() != OrderStatus.READY)
 				throw Core.conflict("Order not dispatchable");
 			if (payments.findByOrderId(order.getOrderId()).map(p -> p.getStatus() != PaymentStatus.SUCCESS)
 					.orElse(true))

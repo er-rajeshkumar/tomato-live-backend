@@ -1,8 +1,6 @@
 package com.tomato.tomato_live.config;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -16,12 +14,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.tomato.tomato_live.dto.Api.Actor;
 import com.tomato.tomato_live.dto.Api.Actors;
+import com.tomato.tomato_live.dto.Api.BasicActor;
 import com.tomato.tomato_live.dto.Api.Location;
 import com.tomato.tomato_live.dto.Api.MenuCreate;
 import com.tomato.tomato_live.dto.Api.Provision;
 import com.tomato.tomato_live.dto.Api.Register;
+import com.tomato.tomato_live.dto.Api.RiderActor;
 import com.tomato.tomato_live.dto.Api.Token;
 import com.tomato.tomato_live.entity.Domain.Rider;
 import com.tomato.tomato_live.entity.Domain.Role;
@@ -55,40 +54,36 @@ public class Provisioning {
 	@org.springframework.stereotype.Service
 	public static class Eval {
 		private final boolean enabled;
-		private final String secret;
 		private final ActorsService actors;
 		private final Riders riders;
 		private final RiderTracker tracker;
 		private final JwtDecoder decoder;
 
-		public Eval(@Value("${app.eval-enabled}") boolean enabled, @Value("${EVAL_TOKEN:}") String secret,
-				ActorsService actors, Riders riders, RiderTracker tracker, JwtDecoder decoder) {
+		public Eval(@Value("${app.eval-enabled}") boolean enabled, ActorsService actors, Riders riders,
+				RiderTracker tracker, JwtDecoder decoder) {
 			this.enabled = enabled;
-			this.secret = secret;
 			this.actors = actors;
 			this.riders = riders;
 			this.tracker = tracker;
 			this.decoder = decoder;
 		}
 
-		public Actors provision(String header, Provision req) {
+		public Actors provision(Provision req) {
 			if (!enabled)
 				throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
-			if (secret.length() < 32 || header == null || !MessageDigest
-					.isEqual(secret.getBytes(StandardCharsets.UTF_8), header.getBytes(StandardCharsets.UTF_8)))
-				throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Evaluation access denied");
-			List<Actor> riderActors = new ArrayList<>(), restaurantActors = new ArrayList<>(),
+			List<RiderActor> riderActors = new ArrayList<>();
+			List<BasicActor> restaurantActors = new ArrayList<>(),
 					customerActors = new ArrayList<>();
 			for (int i = 0; i < req.restaurants(); i++) {
 				Token token = actors.register(new Register(randomEmail(), randomPassword(), Role.RESTAURANT,
 						"Evaluation Restaurant " + i, req.near().lat(), req.near().lng()));
 				actors.addMenu(userId(token), new MenuCreate("Evaluation meal", new BigDecimal("12.50")));
-				restaurantActors.add(new Actor(token.actorId(), token.token(), 0));
+				restaurantActors.add(new BasicActor(token.actorId(), token.token()));
 			}
 			for (int i = 0; i < req.customers(); i++) {
 				Token token = actors
 						.register(new Register(randomEmail(), randomPassword(), Role.CUSTOMER, null, null, null));
-				customerActors.add(new Actor(token.actorId(), token.token(), 0));
+				customerActors.add(new BasicActor(token.actorId(), token.token()));
 			}
 			for (int i = 0; i < req.riders(); i++) {
 				Token token = actors
@@ -98,7 +93,7 @@ public class Provisioning {
 				riders.save(r);
 				double lat = req.near().lat() + i * 0.00001, lng = req.near().lng() + i * 0.00001;
 				tracker.ping(userId(token), token.actorId(), new Location(Math.min(90, lat), Math.min(180, lng)));
-				riderActors.add(new Actor(token.actorId(), token.token(), req.riderCapacity()));
+				riderActors.add(new RiderActor(token.actorId(), token.token(), req.riderCapacity()));
 			}
 			return new Actors(riderActors, restaurantActors, customerActors);
 		}

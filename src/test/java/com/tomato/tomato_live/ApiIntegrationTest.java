@@ -189,13 +189,15 @@ class ApiIntegrationTest {
 				.header("Idempotency-Key", "replay-1").contentType(MediaType.APPLICATION_JSON).content(request);
 		long orderId = json.readTree(
 				mvc.perform(create).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
-				.get("orderId").asLong();
+				.get("id").asLong();
 		mvc.perform(post("/api/orders").header("Authorization", "Bearer " + customerToken)
 				.header("Idempotency-Key", "replay-1").contentType(MediaType.APPLICATION_JSON).content(request))
-				.andExpect(status().isCreated()).andExpect(jsonPath("$.orderId").value(orderId));
+				.andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(orderId));
 		mvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + restaurantToken))
 				.andExpect(status().isOk());
-		String event = "{\"event_id\":\"paid-" + orderId + "\",\"order_id\":" + orderId + ",\"status\":\"SUCCESS\"}";
+		String event = "{\"id\":\"paid-" + orderId
+				+ "\",\"type\":\"payment.succeeded\",\"data\":{\"order_id\":" + orderId
+				+ ",\"amount\":14.50}}";
 		byte[] raw = event.getBytes(StandardCharsets.UTF_8);
 		long timestamp = Instant.now().getEpochSecond();
 		Mac mac = Mac.getInstance("HmacSHA256");
@@ -207,14 +209,18 @@ class ApiIntegrationTest {
 		mvc.perform(post("/api/payments/webhook").header("X-Signature", signature).content(raw))
 				.andExpect(status().isOk());
 		mvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + customerToken))
-				.andExpect(jsonPath("$.status").value("ACCEPTED"));
+				.andExpect(jsonPath("$.status").value("ACCEPTED")).andExpect(jsonPath("$.id").value(orderId))
+				.andExpect(jsonPath("$.total").value(14.50));
 		mvc.perform(post("/api/riders/" + riderId + "/location").header("Authorization", "Bearer " + riderToken)
 				.contentType(MediaType.APPLICATION_JSON).content("{\"lat\":28.6139,\"lng\":77.2090}"))
 				.andExpect(status().isNoContent());
 		dispatch.offerNext(orderId);
 		long offerId = json.readTree(
 				mvc.perform(get("/api/riders/" + riderId + "/offers").header("Authorization", "Bearer " + riderToken))
-						.andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+						.andExpect(status().isOk()).andExpect(jsonPath("$.offers[0].offer_id").isNumber())
+						.andExpect(jsonPath("$.offers[0].order_id").value(orderId))
+						.andExpect(jsonPath("$.offers[0].expiresAt").doesNotExist()).andReturn().getResponse()
+						.getContentAsString())
 				.get("offers").get(0).get("offer_id").asLong();
 		mvc.perform(post("/api/riders/" + riderId + "/offers/" + offerId + "/accept").header("Authorization",
 				"Bearer " + riderToken)).andExpect(status().isOk());
@@ -239,8 +245,10 @@ class ApiIntegrationTest {
 								.header("Idempotency-Key", java.util.UUID.randomUUID().toString())
 								.contentType(MediaType.APPLICATION_JSON).content(request))
 						.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
-				.get("orderId").asLong();
-		String body = "{\"event_id\":\"race-" + orderId + "\",\"order_id\":" + orderId + ",\"status\":\"SUCCESS\"}";
+				.get("id").asLong();
+		String body = "{\"id\":\"race-" + orderId
+				+ "\",\"type\":\"payment.succeeded\",\"data\":{\"order_id\":" + orderId
+				+ ",\"amount\":10.00}}";
 		long now = Instant.now().getEpochSecond();
 		Mac mac = Mac.getInstance("HmacSHA256");
 		mac.init(new SecretKeySpec("test-only-hmac-key".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
@@ -320,8 +328,10 @@ class ApiIntegrationTest {
 					riderTracker.ping(actor.getValue(), actor.getKey(), new Location(28.6139, 77.209));
 			long id = orderService.create(customerUser, "sim-" + suffix + "-" + i,
 					new CreateOrder(restaurant.actorId(), java.util.List.of(new Line(menuItem, 1)))).orderId();
-			byte[] body = ("{\"event_id\":\"sim-" + suffix + "-" + i + "\",\"order_id\":" + id
-					+ ",\"status\":\"SUCCESS\"}").getBytes(StandardCharsets.UTF_8);
+			byte[] body = ("{\"id\":\"sim-" + suffix + "-" + i
+					+ "\",\"type\":\"payment.succeeded\",\"data\":{\"order_id\":" + id
+					+ ",\"amount\":10.00}}")
+					.getBytes(StandardCharsets.UTF_8);
 			long now = Instant.now().getEpochSecond();
 			Mac mac = Mac.getInstance("HmacSHA256");
 			mac.init(new SecretKeySpec("test-only-hmac-key".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
@@ -352,7 +362,7 @@ class ApiIntegrationTest {
 						.perform(post("/api/orders").header("Authorization", "Bearer " + token)
 								.header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
 								.content(request))
-						.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("orderId")
+						.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id")
 						.asLong();
 			};
 			var first = pool.submit(submit);
@@ -362,5 +372,19 @@ class ApiIntegrationTest {
 		} finally {
 			pool.shutdownNow();
 		}
+	}
+
+	@Test
+	void evalProvisioningIsUnavailableWhenDisabled() throws Exception {
+		mvc.perform(post("/api/eval/actors").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"riders\":1,\"restaurants\":1,\"customers\":1,\"near\":{\"lat\":28.6139,\"lng\":77.2090},\"rider_capacity\":2}"))
+				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void webhookRejectsInvalidSignatureForNestedPayload() throws Exception {
+		String body = "{\"id\":\"evt-invalid\",\"type\":\"payment.succeeded\",\"data\":{\"order_id\":1,\"amount\":10.00}}";
+		mvc.perform(post("/api/payments/webhook").header("X-Signature", "t=1,v1=" + "0".repeat(64)).content(body))
+				.andExpect(status().isUnauthorized());
 	}
 }

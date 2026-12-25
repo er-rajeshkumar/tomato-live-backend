@@ -9,7 +9,6 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -54,11 +53,10 @@ public final class ExtrasController {
 			this.eval = eval;
 		}
 
-		@Operation(summary = "Provision evaluation actors", description = "Disabled by default; requires EVAL_ENABLED=true and the X-Eval-Token environment secret.")
+		@Operation(summary = "Provision evaluation actors", description = "Disabled by default; available only when EVAL_ENABLED=true.")
 		@PostMapping("/api/eval/actors")
-		public Actors provision(@RequestHeader(value = "X-Eval-Token", required = false) String token,
-				@Valid @RequestBody Provision req) {
-			return eval.provision(token, req);
+		public Actors provision(@Valid @RequestBody Provision req) {
+			return eval.provision(req);
 		}
 	}
 

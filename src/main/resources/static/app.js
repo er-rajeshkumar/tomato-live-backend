@@ -603,11 +603,9 @@ document.getElementById("evalForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     const f = new FormData(e.target);
-    const token = String(f.get("token") || "").trim();
     const payload = parseJsonOrThrow(String(f.get("payload")), "Eval payload");
     log(await api("/api/eval/actors", {
       method: "POST",
-      headers: token ? { "X-Eval-Token": token } : {},
       body: payload
     }));
   } catch (err) { log(String(err)); }
