@@ -211,6 +211,9 @@ class ApiIntegrationTest {
 		mvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + customerToken))
 				.andExpect(jsonPath("$.status").value("ACCEPTED")).andExpect(jsonPath("$.id").value(orderId))
 				.andExpect(jsonPath("$.total").value(14.50));
+		mvc.perform(post("/api/orders/" + orderId + "/status").header("Authorization", "Bearer " + restaurantToken)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"READY\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("READY"));
 		mvc.perform(post("/api/riders/" + riderId + "/location").header("Authorization", "Bearer " + riderToken)
 				.contentType(MediaType.APPLICATION_JSON).content("{\"lat\":28.6139,\"lng\":77.2090}"))
 				.andExpect(status().isNoContent());
@@ -258,6 +261,10 @@ class ApiIntegrationTest {
 						"t=" + now + ",v1="
 								+ HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8))))
 				.content(body)).andExpect(status().isOk());
+		mvc.perform(post("/api/orders/" + orderId + "/status")
+				.header("Authorization", "Bearer " + restaurant.get("token").asText())
+				.contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"READY\"}"))
+				.andExpect(status().isOk());
 		var offersForRiders = new java.util.ArrayList<Long>();
 		for (JsonNode actor : java.util.List.of(rider1, rider2)) {
 			long riderId = actor.get("actorId").asLong();
@@ -337,6 +344,10 @@ class ApiIntegrationTest {
 			mac.init(new SecretKeySpec("test-only-hmac-key".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
 			mac.update((now + ".").getBytes(StandardCharsets.UTF_8));
 			paymentWorkflow.receive("t=" + now + ",v1=" + HexFormat.of().formatHex(mac.doFinal(body)), body);
+			mvc.perform(post("/api/orders/" + id + "/status")
+					.header("Authorization", "Bearer " + restaurant.token())
+					.contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"READY\"}"))
+					.andExpect(status().isOk());
 			dispatch.offerNext(id);
 			DeliveryOffer pending = offers.findFirstByOrderIdAndStatus(id, OfferStatus.PENDING).orElseThrow();
 			assertEquals(id, dispatch.accept(users.get(pending.getRiderId()), pending.getRiderId(), pending.getId()));

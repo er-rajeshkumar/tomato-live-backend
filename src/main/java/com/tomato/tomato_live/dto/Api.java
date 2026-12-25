@@ -86,7 +86,13 @@ public final class Api {
 	public record Ask(@Positive Long orderId, @NotBlank String question) {
 	}
 
-	public record Answer(String answer, OrderView order) {
+	public enum DelayCategory {
+		PAYMENT_DELAY, RESTAURANT_PREPARATION_DELAY, RIDER_ASSIGNMENT_DELAY, RIDER_PICKUP_DELAY, DELIVERY_DELAY, UNKNOWN
+	}
+
+	public record Answer(String answer, @JsonProperty("delay_category") DelayCategory delayCategory,
+			@JsonProperty("order_status") OrderStatus orderStatus,
+			@JsonProperty("payment_status") String paymentStatus, EtaView eta, OrderView order) {
 	}
 
 	public record Nearby(@NotNull @DecimalMin("-90") @DecimalMax("90") Double lat,

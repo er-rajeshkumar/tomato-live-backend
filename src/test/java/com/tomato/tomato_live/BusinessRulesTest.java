@@ -11,14 +11,22 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyString;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.geo.Distance;
+import org.springframework.data.geo.GeoResult;
+import org.springframework.data.geo.GeoResults;
+import org.springframework.data.geo.Point;
+import org.springframework.data.redis.connection.RedisGeoCommands;
+import org.springframework.data.redis.core.GeoOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -129,7 +137,7 @@ class BusinessRulesTest {
 		offer.setExpiresAt(Instant.now().minusSeconds(1));
 		Order order = new Order();
 		order.setOrderId(1L);
-		order.setStatus(OrderStatus.ACCEPTED);
+		order.setStatus(OrderStatus.READY);
 		when(actors.rider(7L)).thenReturn(5L);
 		when(offers.findById(12L)).thenReturn(Optional.of(offer));
 		when(orders.lock(1L)).thenReturn(Optional.of(order));
@@ -213,7 +221,7 @@ class BusinessRulesTest {
 		sibling.setExpiresAt(Instant.now().plusSeconds(30));
 		Order order = new Order();
 		order.setOrderId(13L);
-		order.setStatus(OrderStatus.ACCEPTED);
+		order.setStatus(OrderStatus.READY);
 		Payment payment = new Payment();
 		payment.setStatus(PaymentStatus.SUCCESS);
 		Rider rider = new Rider();
@@ -234,5 +242,224 @@ class BusinessRulesTest {
 		assertEquals(13L, handler.accept(7L, 5L, 31L));
 		assertEquals(OfferStatus.ACCEPTED, winner.getStatus());
 		assertEquals(OfferStatus.EXPIRED, sibling.getStatus());
+	}
+
+	@Test
+	void acceptedOrderIsNotDispatchEligibleButReadyOrderIs() {
+		Orders orders = mock(Orders.class);
+		Offers offers = mock(Offers.class);
+		Riders riders = mock(Riders.class);
+		Payments payments = mock(Payments.class);
+		Deliveries deliveries = mock(Deliveries.class);
+		Restaurants restaurants = mock(Restaurants.class);
+		Tracking tracking = mock(Tracking.class);
+		StringRedisTemplate redis = mock(StringRedisTemplate.class);
+		@SuppressWarnings("unchecked")
+		GeoOperations<String, String> geo = (GeoOperations<String, String>) mock(GeoOperations.class);
+		when(redis.opsForGeo()).thenReturn(geo);
+		var found = new GeoResults<>(List.of(new GeoResult<>(new RedisGeoCommands.GeoLocation<>("5",
+				new Point(77.2090, 28.6139)), new Distance(0.1))));
+		when(geo.radius(anyString(), any(org.springframework.data.geo.Circle.class),
+				any(RedisGeoCommands.GeoRadiusCommandArgs.class))).thenReturn(found);
+
+		Handler handler = new Handler(orders, payments, offers, riders, restaurants, deliveries, mock(ActorsService.class),
+				redis, tracking);
+
+		Order accepted = new Order();
+		accepted.setOrderId(21L);
+		accepted.setRestaurantId(3L);
+		accepted.setStatus(OrderStatus.ACCEPTED);
+		when(orders.lock(21L)).thenReturn(Optional.of(accepted));
+		handler.offerNext(21L);
+		verify(offers, never()).save(any());
+
+		Order ready = new Order();
+		ready.setOrderId(22L);
+		ready.setRestaurantId(3L);
+		ready.setStatus(OrderStatus.READY);
+		when(orders.lock(22L)).thenReturn(Optional.of(ready));
+		Payment payment = new Payment();
+		payment.setStatus(PaymentStatus.SUCCESS);
+		when(payments.findByOrderId(22L)).thenReturn(Optional.of(payment));
+		when(deliveries.findByOrderId(22L)).thenReturn(Optional.empty());
+		when(offers.findFirstByOrderIdAndStatus(22L, OfferStatus.PENDING)).thenReturn(Optional.empty());
+		when(offers.findByOrderIdOrderByCreatedAtAsc(22L)).thenReturn(List.of());
+		var restaurant = new com.tomato.tomato_live.entity.Domain.Restaurant();
+		restaurant.setId(3L);
+		restaurant.setLat(28.6139);
+		restaurant.setLng(77.2090);
+		when(restaurants.findById(3L)).thenReturn(Optional.of(restaurant));
+		Rider rider = new Rider();
+		rider.setId(5L);
+		rider.setStatus(RiderStatus.AVAILABLE);
+		rider.setLastSeen(Instant.now());
+		rider.setCapacity(2);
+		rider.setActiveDeliveries(0);
+		when(riders.findById(5L)).thenReturn(Optional.of(rider));
+
+		handler.offerNext(22L);
+		verify(offers, times(1)).save(any());
+	}
+
+	@Test
+	void nonExpiredPendingOfferPreventsMultipleActiveOffersForOrder() {
+		Orders orders = mock(Orders.class);
+		Offers offers = mock(Offers.class);
+		Payments payments = mock(Payments.class);
+		Deliveries deliveries = mock(Deliveries.class);
+		Handler handler = new Handler(orders, payments, offers, mock(Riders.class), mock(Restaurants.class), deliveries,
+				mock(ActorsService.class), mock(StringRedisTemplate.class), mock(Tracking.class));
+
+		Order ready = new Order();
+		ready.setOrderId(31L);
+		ready.setStatus(OrderStatus.READY);
+		when(orders.lock(31L)).thenReturn(Optional.of(ready));
+		Payment payment = new Payment();
+		payment.setStatus(PaymentStatus.SUCCESS);
+		when(payments.findByOrderId(31L)).thenReturn(Optional.of(payment));
+		when(deliveries.findByOrderId(31L)).thenReturn(Optional.empty());
+		DeliveryOffer pending = new DeliveryOffer();
+		pending.setOrderId(31L);
+		pending.setStatus(OfferStatus.PENDING);
+		pending.setExpiresAt(Instant.now().plusSeconds(20));
+		when(offers.findFirstByOrderIdAndStatus(31L, OfferStatus.PENDING)).thenReturn(Optional.of(pending));
+
+		handler.offerNext(31L);
+		verify(offers, never()).save(any());
+		assertEquals(OfferStatus.PENDING, pending.getStatus());
+	}
+
+	@Test
+	void expiredPendingOfferIsReassignedToNextEligibleRider() {
+		Orders orders = mock(Orders.class);
+		Offers offers = mock(Offers.class);
+		Riders riders = mock(Riders.class);
+		Payments payments = mock(Payments.class);
+		Deliveries deliveries = mock(Deliveries.class);
+		Restaurants restaurants = mock(Restaurants.class);
+		Tracking tracking = mock(Tracking.class);
+		StringRedisTemplate redis = mock(StringRedisTemplate.class);
+		@SuppressWarnings("unchecked")
+		GeoOperations<String, String> geo = (GeoOperations<String, String>) mock(GeoOperations.class);
+		when(redis.opsForGeo()).thenReturn(geo);
+		var found = new GeoResults<>(List.of(
+				new GeoResult<>(new RedisGeoCommands.GeoLocation<>("5", new Point(77.2090, 28.6139)), new Distance(0.1)),
+				new GeoResult<>(new RedisGeoCommands.GeoLocation<>("6", new Point(77.2091, 28.6140)), new Distance(0.2))));
+		when(geo.radius(anyString(), any(org.springframework.data.geo.Circle.class),
+				any(RedisGeoCommands.GeoRadiusCommandArgs.class))).thenReturn(found);
+
+		Handler handler = new Handler(orders, payments, offers, riders, restaurants, deliveries, mock(ActorsService.class),
+				redis, tracking);
+
+		Order ready = new Order();
+		ready.setOrderId(41L);
+		ready.setRestaurantId(3L);
+		ready.setStatus(OrderStatus.READY);
+		when(orders.lock(41L)).thenReturn(Optional.of(ready));
+		Payment payment = new Payment();
+		payment.setStatus(PaymentStatus.SUCCESS);
+		when(payments.findByOrderId(41L)).thenReturn(Optional.of(payment));
+		when(deliveries.findByOrderId(41L)).thenReturn(Optional.empty());
+
+		DeliveryOffer expired = new DeliveryOffer();
+		expired.setId(100L);
+		expired.setOrderId(41L);
+		expired.setRiderId(5L);
+		expired.setStatus(OfferStatus.PENDING);
+		expired.setExpiresAt(Instant.now().minusSeconds(1));
+		when(offers.findFirstByOrderIdAndStatus(41L, OfferStatus.PENDING)).thenReturn(Optional.of(expired));
+		when(offers.findByOrderIdOrderByCreatedAtAsc(41L)).thenReturn(List.of(expired));
+
+		var restaurant = new com.tomato.tomato_live.entity.Domain.Restaurant();
+		restaurant.setId(3L);
+		restaurant.setLat(28.6139);
+		restaurant.setLng(77.2090);
+		when(restaurants.findById(3L)).thenReturn(Optional.of(restaurant));
+
+		Rider attempted = new Rider();
+		attempted.setId(5L);
+		attempted.setStatus(RiderStatus.AVAILABLE);
+		attempted.setLastSeen(Instant.now());
+		attempted.setCapacity(2);
+		attempted.setActiveDeliveries(0);
+		when(riders.findById(5L)).thenReturn(Optional.of(attempted));
+		Rider next = new Rider();
+		next.setId(6L);
+		next.setStatus(RiderStatus.AVAILABLE);
+		next.setLastSeen(Instant.now());
+		next.setCapacity(2);
+		next.setActiveDeliveries(0);
+		when(riders.findById(6L)).thenReturn(Optional.of(next));
+
+		handler.offerNext(41L);
+		assertEquals(OfferStatus.EXPIRED, expired.getStatus());
+		verify(offers, times(1)).save(any());
+	}
+
+	@Test
+	void twoRidersCannotBothClaimTheSameOrder() {
+		Orders orders = mock(Orders.class);
+		Offers offers = mock(Offers.class);
+		Riders riders = mock(Riders.class);
+		Payments payments = mock(Payments.class);
+		Deliveries deliveries = mock(Deliveries.class);
+		ActorsService actors = mock(ActorsService.class);
+		Handler handler = new Handler(orders, payments, offers, riders, mock(Restaurants.class), deliveries, actors,
+				mock(StringRedisTemplate.class), mock(Tracking.class));
+
+		Order order = new Order();
+		order.setOrderId(77L);
+		order.setStatus(OrderStatus.READY);
+		when(orders.lock(77L)).thenReturn(Optional.of(order));
+		Payment payment = new Payment();
+		payment.setStatus(PaymentStatus.SUCCESS);
+		when(payments.findByOrderId(77L)).thenReturn(Optional.of(payment));
+
+		DeliveryOffer offerA = new DeliveryOffer();
+		offerA.setId(701L);
+		offerA.setOrderId(77L);
+		offerA.setRiderId(5L);
+		offerA.setExpiresAt(Instant.now().plusSeconds(30));
+		DeliveryOffer offerB = new DeliveryOffer();
+		offerB.setId(702L);
+		offerB.setOrderId(77L);
+		offerB.setRiderId(6L);
+		offerB.setExpiresAt(Instant.now().plusSeconds(30));
+		when(offers.findById(701L)).thenReturn(Optional.of(offerA));
+		when(offers.findById(702L)).thenReturn(Optional.of(offerB));
+		when(offers.findByOrderIdOrderByCreatedAtAsc(77L)).thenReturn(List.of(offerA, offerB));
+
+		Rider riderA = new Rider();
+		riderA.setId(5L);
+		riderA.setStatus(RiderStatus.AVAILABLE);
+		riderA.setLastSeen(Instant.now());
+		riderA.setCapacity(1);
+		riderA.setActiveDeliveries(0);
+		Rider riderB = new Rider();
+		riderB.setId(6L);
+		riderB.setStatus(RiderStatus.AVAILABLE);
+		riderB.setLastSeen(Instant.now());
+		riderB.setCapacity(1);
+		riderB.setActiveDeliveries(0);
+		when(riders.lock(5L)).thenReturn(Optional.of(riderA));
+		when(riders.lock(6L)).thenReturn(Optional.of(riderB));
+
+		when(actors.rider(100L)).thenReturn(5L);
+		when(actors.rider(200L)).thenReturn(6L);
+
+		AtomicReference<com.tomato.tomato_live.entity.Domain.Delivery> assigned = new AtomicReference<>();
+		when(deliveries.findByOrderId(77L)).thenAnswer(inv -> Optional.ofNullable(assigned.get()));
+		doAnswer(inv -> {
+			com.tomato.tomato_live.entity.Domain.Delivery d = inv.getArgument(0);
+			if (assigned.get() != null)
+				throw new DataIntegrityViolationException("uq_deliveries_order");
+			assigned.set(d);
+			return d;
+		}).when(deliveries).save(any());
+
+		assertEquals(77L, handler.accept(100L, 5L, 701L));
+		ResponseStatusException second = assertThrows(ResponseStatusException.class,
+				() -> handler.accept(200L, 6L, 702L));
+		assertEquals(409, second.getStatusCode().value());
 	}
 }
