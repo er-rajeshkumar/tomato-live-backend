@@ -94,7 +94,7 @@
         <form id="registerForm">
           <h3>Register</h3>
           <label>Email <input name="email" required type="email" /></label>
-          <label>Password <input name="password" required type="password" minlength="10" /></label>
+          <label>Password <input name="password" required type="password" minlength="4" /></label>
           <label>Role
             <select name="role" required>
               <option value="CUSTOMER">CUSTOMER</option>
@@ -173,8 +173,22 @@
             <button id="btnOrderDetails" type="button">GET /api/orders/{id}</button>
             <button id="btnCancelOrder" type="button">Cancel (status=CANCELLED)</button>
           </div>
+          <div id="customerOrdersList" class="result-list"></div>
         </div>
       </div>
+
+      <form id="demoPaymentForm">
+        <h3>Demo Payment (Secure, Backend-Signed)</h3>
+        <p class="muted">This does not expose <code>WEBHOOK_SECRET</code> in browser code. It triggers a signed webhook internally on the backend.</p>
+        <label>Order ID <input name="orderId" required type="number" min="1" /></label>
+        <label>Result
+          <select name="status">
+            <option value="SUCCESS">SUCCESS</option>
+            <option value="FAILED">FAILED</option>
+          </select>
+        </label>
+        <button type="submit">Trigger Demo Payment</button>
+      </form>
 
       <div class="grid2">
         <form id="supportForm">
@@ -198,6 +212,7 @@
 
     <section class="card role-restaurant hidden" id="restaurantPanel">
       <h2>RESTAURANT Workspace</h2>
+      <p class="muted">Payment webhook acceptance moves orders to ACCEPTED. There is no separate manual ACCEPT action endpoint.</p>
       <div class="grid2">
         <form id="addMenuForm">
           <h3>Add Menu Item</h3>
@@ -211,6 +226,7 @@
           <button id="btnIncomingOrders" type="button">GET /api/restaurants/orders</button>
           <label>Order ID <input id="restaurantOrderId" type="number" min="1" /></label>
           <button id="btnMarkReady" type="button">Mark READY</button>
+          <div id="restaurantOrdersList" class="result-list"></div>
         </div>
       </div>
     </section>
@@ -234,6 +250,7 @@
           </div>
           <label>Offer ID <input id="acceptOfferId" type="number" min="1" /></label>
           <button id="btnAcceptOffer" type="button">Accept Offer</button>
+          <div id="riderOffersList" class="result-list"></div>
         </div>
       </div>
 
@@ -245,6 +262,7 @@
             <button id="btnPickedUp" type="button">Mark PICKED_UP</button>
             <button id="btnDelivered" type="button">Mark DELIVERED</button>
           </div>
+          <div id="riderAssignedOrder" class="result-list"></div>
         </div>
       </div>
     </section>
@@ -257,20 +275,10 @@
     <section class="card" id="devTools">
       <h2>Dev Tools</h2>
       <div class="grid2">
-        <form id="webhookForm">
-          <h3>Payment Webhook Simulator</h3>
-          <p>Use your configured <code>WEBHOOK_SECRET</code> (dev only).</p>
-          <label>Webhook Secret <input name="secret" type="password" required /></label>
-          <label>Order ID <input name="orderId" type="number" min="1" required /></label>
-          <label>Event ID <input name="eventId" value="evt-demo-1" required /></label>
-          <label>Status
-            <select name="status">
-              <option value="SUCCESS">SUCCESS</option>
-              <option value="FAILED">FAILED</option>
-            </select>
-          </label>
-          <button type="submit">POST /api/payments/webhook</button>
-        </form>
+        <div class="card-inline">
+          <h3>Payment Webhook</h3>
+          <p class="muted">Direct webhook simulation moved to secure backend endpoint in customer workspace. Webhook signature verification remains enforced.</p>
+        </div>
 
         <form id="evalForm">
           <h3>Eval Provision</h3>

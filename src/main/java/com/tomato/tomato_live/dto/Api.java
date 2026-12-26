@@ -25,7 +25,7 @@ public final class Api {
 	private Api() {
 	}
 
-	public record Register(@NotBlank @Email String email, @NotBlank @Size(min = 10) String password, @NotNull Role role,
+	public record Register(@NotBlank @Email String email, @NotBlank @Size(min = 4) String password, @NotNull Role role,
 			String name, Double lat, Double lng) {
 	}
 
@@ -121,6 +121,14 @@ public final class Api {
 	}
 
 	public record Webhook(@NotBlank String id, @NotBlank String type, @NotNull @Valid WebhookData data) {
+	}
+
+	public enum DemoPaymentStatus {
+		SUCCESS, FAILED
+	}
+
+	public record DemoPayment(@JsonProperty("order_id") @NotNull @Positive Long orderId,
+			@NotNull DemoPaymentStatus status) {
 	}
 
 	public record Error(String code, String message, Instant timestamp) {

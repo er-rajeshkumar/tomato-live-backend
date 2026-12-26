@@ -16,7 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tomato.tomato_live.dto.Api.DemoPaymentStatus;
 import com.tomato.tomato_live.dto.Api.Webhook;
+import com.tomato.tomato_live.dto.Api.WebhookData;
 import com.tomato.tomato_live.entity.Domain.Payment;
 import com.tomato.tomato_live.entity.Domain.PaymentEvent;
 import com.tomato.tomato_live.entity.Domain.PaymentStatus;
@@ -119,5 +121,32 @@ public class PaymentWorkflow {
 		saved.setOrderId(order.getOrderId());
 		saved.setStatus(eventStatus);
 		events.save(saved);
+	}
+
+	@Transactional
+	public void simulateForOrder(Long orderId, DemoPaymentStatus status) {
+		Order order = orders.findById(orderId).orElseThrow(Core::missing);
+		String type = status == DemoPaymentStatus.SUCCESS ? "payment.succeeded" : "payment.failed";
+		Webhook event = new Webhook("evt-demo-" + orderId + "-" + System.currentTimeMillis(), type,
+				new WebhookData(orderId, order.getTotalAmount()));
+		byte[] raw;
+		try {
+			raw = json.writeValueAsBytes(event);
+		} catch (Exception ex) {
+			throw Core.bad("Unable to serialize payment event");
+		}
+		long ts = Instant.now().getEpochSecond();
+		receive("t=" + ts + ",v1=" + sign(ts, raw), raw);
+	}
+
+	private String sign(long timestamp, byte[] raw) {
+		try {
+			Mac mac = Mac.getInstance("HmacSHA256");
+			mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+			mac.update((timestamp + ".").getBytes(StandardCharsets.UTF_8));
+			return HexFormat.of().formatHex(mac.doFinal(raw));
+		} catch (Exception ex) {
+			throw new IllegalStateException("Unable to sign demo webhook", ex);
+		}
 	}
 }

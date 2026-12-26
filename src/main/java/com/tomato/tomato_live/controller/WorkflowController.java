@@ -16,10 +16,13 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.tomato.tomato_live.dispatch.Dispatch.Handler;
+import com.tomato.tomato_live.dto.Api.DemoPayment;
+import com.tomato.tomato_live.dto.Api.DemoPaymentStatus;
 import com.tomato.tomato_live.dto.Api.Location;
 import com.tomato.tomato_live.dto.Api.OffersView;
 import com.tomato.tomato_live.payment.PaymentWorkflow;
 import com.tomato.tomato_live.security.SecurityConfig.Tokens;
+import com.tomato.tomato_live.service.Core.OrdersService;
 import com.tomato.tomato_live.tracking.RiderTracker;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,9 +36,11 @@ public final class WorkflowController {
 	@RestController
 	public static class PaymentsApi {
 		private final PaymentWorkflow payments;
+		private final OrdersService orders;
 
-		public PaymentsApi(PaymentWorkflow payments) {
+		public PaymentsApi(PaymentWorkflow payments, OrdersService orders) {
 			this.payments = payments;
+			this.orders = orders;
 		}
 
 		@Operation(summary = "Payment provider webhook", description = "X-Signature: t=<unix seconds>,v1=<HMAC-SHA256 hex of timestamp + '.' + raw body>. Timestamp window: 5 minutes. Not JWT-authenticated.")
@@ -44,6 +49,16 @@ public final class WorkflowController {
 				@RequestBody byte[] raw) {
 			payments.receive(signature, raw);
 			return Map.of("status", "received");
+		}
+
+		@PostMapping("/api/payments/demo")
+		@PreAuthorize("hasAnyRole('CUSTOMER','ADMIN')")
+		public Map<String, String> demo(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody DemoPayment req) {
+			orders.get(Tokens.userId(jwt), jwt.getClaimAsString("role"), req.orderId());
+			payments.simulateForOrder(req.orderId(), req.status());
+			return Map.of("status", "processed", "order_id", req.orderId().toString(), "event_type",
+					req.status() == DemoPaymentStatus.SUCCESS ? "payment.succeeded"
+							: "payment.failed");
 		}
 	}
 

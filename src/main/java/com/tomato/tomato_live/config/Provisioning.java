@@ -39,8 +39,8 @@ public class Provisioning {
 		return args -> {
 			if (email.isBlank() || password.isBlank())
 				return;
-			if (password.length() < 10)
-				throw new IllegalStateException("ADMIN_PASSWORD must be at least 10 characters");
+			if (password.length() < 4)
+				throw new IllegalStateException("ADMIN_PASSWORD must be at least 4 characters");
 			if (users.findByEmail(email.toLowerCase(java.util.Locale.ROOT)).isEmpty()) {
 				User user = new User();
 				user.setEmail(email.toLowerCase(java.util.Locale.ROOT));
