@@ -218,6 +218,62 @@ class PaymentWorkflowTest {
 	}
 
 	@Test
+	void demoSimulationRejectsIneligibleOrderState() {
+		Orders orders = mock(Orders.class);
+		Payments payments = mock(Payments.class);
+		Events events = mock(Events.class);
+		Lifecycle lifecycle = mock(Lifecycle.class);
+		PaymentWorkflow workflow = new PaymentWorkflow(SECRET, new ObjectMapper(), orders, payments, events, lifecycle);
+
+		Order order = new Order();
+		order.setOrderId(301L);
+		order.setTotalAmount(new BigDecimal("40.00"));
+		order.setStatus(com.tomato.tomato_live.enums.OrderStatus.CANCELLED);
+		Payment payment = new Payment();
+		payment.setOrderId(301L);
+		payment.setStatus(PaymentStatus.PENDING);
+
+		when(orders.findById(301L)).thenReturn(Optional.of(order));
+		when(orders.lock(301L)).thenReturn(Optional.of(order));
+		when(payments.findByOrderId(301L)).thenReturn(Optional.of(payment));
+		when(events.findById(any())).thenReturn(Optional.empty());
+
+		ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+				() -> workflow.simulateForOrder(301L, com.tomato.tomato_live.dto.Api.DemoPaymentStatus.SUCCESS));
+		assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+		assertEquals(PaymentStatus.PENDING, payment.getStatus());
+		verify(lifecycle, never()).paymentAccepted(order);
+	}
+
+	@Test
+	void demoSimulationSuccessUpdatesPaymentAndLifecycle() {
+		Orders orders = mock(Orders.class);
+		Payments payments = mock(Payments.class);
+		Events events = mock(Events.class);
+		Lifecycle lifecycle = mock(Lifecycle.class);
+		PaymentWorkflow workflow = new PaymentWorkflow(SECRET, new ObjectMapper(), orders, payments, events, lifecycle);
+
+		Order order = new Order();
+		order.setOrderId(302L);
+		order.setTotalAmount(new BigDecimal("55.00"));
+		order.setStatus(com.tomato.tomato_live.enums.OrderStatus.PLACED);
+		Payment payment = new Payment();
+		payment.setOrderId(302L);
+		payment.setStatus(PaymentStatus.PENDING);
+
+		when(orders.findById(302L)).thenReturn(Optional.of(order));
+		when(orders.lock(302L)).thenReturn(Optional.of(order));
+		when(payments.findByOrderId(302L)).thenReturn(Optional.of(payment));
+		when(events.findById(any())).thenReturn(Optional.empty());
+
+		workflow.simulateForOrder(302L, com.tomato.tomato_live.dto.Api.DemoPaymentStatus.SUCCESS);
+
+		assertEquals(PaymentStatus.SUCCESS, payment.getStatus());
+		verify(lifecycle).paymentAccepted(order);
+		verify(events).save(any(PaymentEvent.class));
+	}
+
+	@Test
 	void receiveRejectsUnsupportedType() throws Exception {
 		long timestamp = Instant.now().getEpochSecond();
 		byte[] body = "{\"id\":\"evt-unsupported\",\"type\":\"payment.unknown\",\"data\":{\"order_id\":101,\"amount\":25.00}}"

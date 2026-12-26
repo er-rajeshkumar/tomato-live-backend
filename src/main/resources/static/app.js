@@ -97,7 +97,12 @@ function addActivity(message, kind = "ok") {
   if (!activityFeed) return;
   const row = document.createElement("div");
   row.className = "activity-item";
-  row.innerHTML = `<span class="activity-time">${new Date().toLocaleTimeString()}</span><span>${message}</span>`;
+  const time = document.createElement("span");
+  time.className = "activity-time";
+  time.textContent = new Date().toLocaleTimeString();
+  const text = document.createElement("span");
+  text.textContent = String(message);
+  row.append(time, text);
   activityFeed.prepend(row);
   while (activityFeed.children.length > 12) activityFeed.removeChild(activityFeed.lastChild);
   showToast(message, kind);
@@ -114,6 +119,19 @@ function showToast(message, kind = "ok") {
 
 function appendTrack(line) {
   trackLog.textContent += (trackLog.textContent ? "\n" : "") + line;
+}
+
+function renderParagraph(text) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  return p;
+}
+
+function renderResultItem(text) {
+  const div = document.createElement("div");
+  div.className = "result-item";
+  div.textContent = text;
+  return div;
 }
 
 function saveSession(token, role, actorId) {
@@ -216,31 +234,56 @@ function updateCartPreview() {
 
 function renderMenuBrowser() {
   const root = document.getElementById("menuBrowser");
+  if (!root) return;
   if (!state.browsedRestaurantId) {
-    root.innerHTML = "<p>No restaurant loaded yet.</p>";
+    root.replaceChildren(renderParagraph("No restaurant loaded yet."));
     updateCartPreview();
     return;
   }
   if (!state.browsedMenu.length) {
-    root.innerHTML = "<p>No active menu items found for this restaurant.</p>";
+    root.replaceChildren(renderParagraph("No active menu items found for this restaurant."));
     updateCartPreview();
     return;
   }
-  root.innerHTML = state.browsedMenu.map((item) => `
-      <div class="menu-item-row" data-item-id="${item.id}">
-        <div>
-          <div class="menu-item-name">${item.name}</div>
-          <small>Menu Item ID: ${item.id}</small>
-        </div>
-        <label>Price
-          <input type="text" value="${item.price}" disabled />
-        </label>
-        <label>Qty
-          <input type="number" min="0" value="0" data-qty-item-id="${item.id}" />
-        </label>
-        <button type="button" data-order-one-item-id="${item.id}">Order 1</button>
-      </div>
-    `).join("");
+  const rows = state.browsedMenu.map((item) => {
+    const row = document.createElement("div");
+    row.className = "menu-item-row";
+    row.dataset.itemId = String(item.id);
+
+    const info = document.createElement("div");
+    const name = document.createElement("div");
+    name.className = "menu-item-name";
+    name.textContent = String(item.name ?? "");
+    const small = document.createElement("small");
+    small.textContent = "Menu Item ID: " + item.id;
+    info.append(name, small);
+
+    const priceLabel = document.createElement("label");
+    priceLabel.textContent = "Price";
+    const priceInput = document.createElement("input");
+    priceInput.type = "text";
+    priceInput.value = String(item.price ?? "");
+    priceInput.disabled = true;
+    priceLabel.append(priceInput);
+
+    const qtyLabel = document.createElement("label");
+    qtyLabel.textContent = "Qty";
+    const qtyInput = document.createElement("input");
+    qtyInput.type = "number";
+    qtyInput.min = "0";
+    qtyInput.value = "0";
+    qtyInput.setAttribute("data-qty-item-id", String(item.id));
+    qtyLabel.append(qtyInput);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Order 1";
+    button.setAttribute("data-order-one-item-id", String(item.id));
+
+    row.append(info, priceLabel, qtyLabel, button);
+    return row;
+  });
+  root.replaceChildren(...rows);
   updateCartPreview();
 }
 
@@ -253,24 +296,47 @@ function renderDashboardStats() {
     { label: "Menu Items Loaded", value: String(state.browsedMenu.length) },
     { label: "Session Role", value: state.role || "guest" }
   ];
-  root.innerHTML = stats.map((s) => `<div class="stat-box"><span>${s.label}</span><strong>${s.value}</strong></div>`).join("");
+  const boxes = stats.map((s) => {
+    const box = document.createElement("div");
+    box.className = "stat-box";
+    const label = document.createElement("span");
+    label.textContent = s.label;
+    const value = document.createElement("strong");
+    value.textContent = s.value;
+    box.append(label, value);
+    return box;
+  });
+  root.replaceChildren(...boxes);
 }
 
 function renderRestaurantsCatalog() {
   const root = document.getElementById("restaurantsCatalog");
   if (!root) return;
   if (!state.restaurants.length) {
-    root.innerHTML = "<p>No restaurants loaded yet. Click <b>Load Restaurants</b>.</p>";
+    root.replaceChildren(renderParagraph("No restaurants loaded yet. Click Load Restaurants."));
     renderDashboardStats();
     return;
   }
-  root.innerHTML = state.restaurants.map((r) => `
-      <article class="restaurant-card">
-        <h4>${r.name || "Restaurant"}</h4>
-        <div class="restaurant-meta">ID: ${r.id} | Lat: ${Number(r.lat || 0).toFixed(4)} | Lng: ${Number(r.lng || 0).toFixed(4)}</div>
-        <button type="button" data-pick-restaurant-id="${r.id}">Use For Order Builder</button>
-      </article>
-    `).join("");
+  const cards = state.restaurants.map((r) => {
+    const article = document.createElement("article");
+    article.className = "restaurant-card";
+
+    const title = document.createElement("h4");
+    title.textContent = String(r.name || "Restaurant");
+
+    const meta = document.createElement("div");
+    meta.className = "restaurant-meta";
+    meta.textContent = "ID: " + r.id + " | Lat: " + Number(r.lat || 0).toFixed(4) + " | Lng: " + Number(r.lng || 0).toFixed(4);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Use For Order Builder";
+    button.setAttribute("data-pick-restaurant-id", String(r.id));
+
+    article.append(title, meta, button);
+    return article;
+  });
+  root.replaceChildren(...cards);
   renderDashboardStats();
 }
 
@@ -278,10 +344,10 @@ function renderList(containerId, rows, emptyText) {
   const root = document.getElementById(containerId);
   if (!root) return;
   if (!rows || !rows.length) {
-    root.innerHTML = `<div class="result-item">${emptyText}</div>`;
+    root.replaceChildren(renderResultItem(emptyText));
     return;
   }
-  root.innerHTML = rows.map((row) => `<div class="result-item">${row}</div>`).join("");
+  root.replaceChildren(...rows.map((row) => renderResultItem(String(row))));
 }
 
 function renderCustomerOrders(orders) {

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 
 import java.util.Map;
 import java.util.Optional;
@@ -104,7 +105,7 @@ class AuthAndPaymentDemoTest {
 	void demoPaymentEndpointUsesOrderAuthorizationAndWorkflowSimulation() {
 		PaymentWorkflow workflow = mock(PaymentWorkflow.class);
 		OrdersService orders = mock(OrdersService.class);
-		WorkflowController.PaymentsApi api = new WorkflowController.PaymentsApi(workflow, orders);
+		WorkflowController.PaymentsApi api = new WorkflowController.PaymentsApi(workflow, orders, true);
 		Jwt jwt = Jwt.withTokenValue("t").header("alg", "none").subject("42").claim("role", "CUSTOMER").build();
 
 		Map<String, String> response = api.demo(jwt, new DemoPayment(7L, DemoPaymentStatus.SUCCESS));
@@ -112,5 +113,46 @@ class AuthAndPaymentDemoTest {
 		verify(workflow).simulateForOrder(7L, DemoPaymentStatus.SUCCESS);
 		assertEquals("processed", response.get("status"));
 		assertEquals("7", response.get("order_id"));
+	}
+
+	@Test
+	void demoPaymentEndpointReturnsForbiddenWhenDisabled() {
+		PaymentWorkflow workflow = mock(PaymentWorkflow.class);
+		OrdersService orders = mock(OrdersService.class);
+		WorkflowController.PaymentsApi api = new WorkflowController.PaymentsApi(workflow, orders, false);
+		Jwt jwt = Jwt.withTokenValue("t").header("alg", "none").subject("42").claim("role", "CUSTOMER").build();
+
+		ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+				() -> api.demo(jwt, new DemoPayment(7L, DemoPaymentStatus.SUCCESS)));
+		assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+		verify(orders, never()).get(42L, "CUSTOMER", 7L);
+		verify(workflow, never()).simulateForOrder(7L, DemoPaymentStatus.SUCCESS);
+	}
+
+	@Test
+	void demoPaymentEndpointRejectsUnauthorizedRole() {
+		PaymentWorkflow workflow = mock(PaymentWorkflow.class);
+		OrdersService orders = mock(OrdersService.class);
+		WorkflowController.PaymentsApi api = new WorkflowController.PaymentsApi(workflow, orders, true);
+		Jwt jwt = Jwt.withTokenValue("t").header("alg", "none").subject("42").claim("role", "RESTAURANT").build();
+
+		ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+				() -> api.demo(jwt, new DemoPayment(7L, DemoPaymentStatus.SUCCESS)));
+		assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+		verify(workflow, never()).simulateForOrder(7L, DemoPaymentStatus.SUCCESS);
+	}
+
+	@Test
+	void demoPaymentEndpointRejectsCustomerPayingAnotherCustomersOrder() {
+		PaymentWorkflow workflow = mock(PaymentWorkflow.class);
+		OrdersService orders = mock(OrdersService.class);
+		WorkflowController.PaymentsApi api = new WorkflowController.PaymentsApi(workflow, orders, true);
+		Jwt jwt = Jwt.withTokenValue("t").header("alg", "none").subject("42").claim("role", "CUSTOMER").build();
+		when(orders.get(42L, "CUSTOMER", 77L)).thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Not your resource"));
+
+		ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+				() -> api.demo(jwt, new DemoPayment(77L, DemoPaymentStatus.SUCCESS)));
+		assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+		verify(workflow, never()).simulateForOrder(77L, DemoPaymentStatus.SUCCESS);
 	}
 }

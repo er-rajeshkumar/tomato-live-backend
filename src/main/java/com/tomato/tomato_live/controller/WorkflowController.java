@@ -3,6 +3,7 @@ package com.tomato.tomato_live.controller;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -37,10 +38,13 @@ public final class WorkflowController {
 	public static class PaymentsApi {
 		private final PaymentWorkflow payments;
 		private final OrdersService orders;
+		private final boolean demoEnabled;
 
-		public PaymentsApi(PaymentWorkflow payments, OrdersService orders) {
+		public PaymentsApi(PaymentWorkflow payments, OrdersService orders,
+				@Value("${app.payment-demo-enabled:false}") boolean demoEnabled) {
 			this.payments = payments;
 			this.orders = orders;
+			this.demoEnabled = demoEnabled;
 		}
 
 		@Operation(summary = "Payment provider webhook", description = "X-Signature: t=<unix seconds>,v1=<HMAC-SHA256 hex of timestamp + '.' + raw body>. Timestamp window: 5 minutes. Not JWT-authenticated.")
@@ -54,7 +58,13 @@ public final class WorkflowController {
 		@PostMapping("/api/payments/demo")
 		@PreAuthorize("hasAnyRole('CUSTOMER','ADMIN')")
 		public Map<String, String> demo(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody DemoPayment req) {
-			orders.get(Tokens.userId(jwt), jwt.getClaimAsString("role"), req.orderId());
+			if (!demoEnabled)
+				throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN,
+						"Demo payments are disabled");
+			String role = jwt.getClaimAsString("role");
+			if (!("CUSTOMER".equals(role) || "ADMIN".equals(role)))
+				throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+			orders.get(Tokens.userId(jwt), role, req.orderId());
 			payments.simulateForOrder(req.orderId(), req.status());
 			return Map.of("status", "processed", "order_id", req.orderId().toString(), "event_type",
 					req.status() == DemoPaymentStatus.SUCCESS ? "payment.succeeded"
